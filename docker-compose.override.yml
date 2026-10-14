@@ -7,11 +7,20 @@ services:
   db:
     # Dedicated postgres instance for OpenProject (segregated from ai-postgres)
     image: postgres:17
+    # 2026-10-08 incident: PG hit cgroup PIDs.max during a GoodJob burst, leading to
+    # repeated "could not fork autovacuum worker" errors for ~75 min before the
+    # container was killed. Raise the cap above the observed peak.
+    # Note: pids_limit must live under deploy.resources.limits.pids in Compose v2
+    # (cannot coexist with a top-level pids_limit).
+    # Give Postgres 60s to drain backends + checkpoint on shutdown. The base
+    # compose's 3s is far too short and corrupts WAL flushes.
+    stop_grace_period: 60s
     deploy:
       resources:
         limits:
           cpus: "1.00"
           memory: 2G
+          pids: 8192
     # Memory tuning for the 2 GiB container limit.
     command:
       - "postgres"
@@ -25,6 +34,14 @@ services:
       - "maintenance_work_mem=256MB"
     volumes:
       - "openproject_pgdata:/var/lib/postgresql/data"
+    healthcheck:
+      # pg_isready exits 0 the moment PG accepts connections, before recovery
+      # finishes. 5 retries × 10s gives recovery up to ~50s to complete.
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postgres} -d $${POSTGRES_DB:-openproject}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
 
   cache:
     deploy:
@@ -32,10 +49,31 @@ services:
         limits:
           cpus: "0.50"
           memory: 256M
+    healthcheck:
+      # memcached's 'version' command proves the daemon is responsive, not just
+      # that the port is open. Required so depends_on: service_healthy works
+      # for web/worker/cron and autoheal has a real signal.
+      # The memcached image's /bin/sh is dash (no /dev/tcp), and nc/curl are
+      # not installed, so we exec into bash. memcached keeps the connection
+      # open after responding, so `read -t 1 -u FD` reads up to 1 line then
+      # bails out cleanly. grep on the captured response ensures the daemon
+      # answered "VERSION …", not just that the TCP port was open.
+      # `$$line` (double dollar) escapes Compose's variable interpolation so
+      # the literal "$line" reaches bash inside the container.
+      test:
+        - "CMD-SHELL"
+        - >-
+          bash -c 'exec 3<>/dev/tcp/127.0.0.1/11211 && printf "version\r\n" >&3 && read -t 1 -r line <&3 && echo "$$line" | grep -q VERSION' || exit 1
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   proxy:
     # No host port publish — Cloudflare Tunnel reaches this on ai-stack_ai-net via container name.
     ports: !reset []
+    # Give Caddy 30s to drain in-flight HTTP requests before SIGKILL.
+    stop_grace_period: 30s
     networks:
       - frontend
       - ai-stack_ai-net
@@ -53,11 +91,20 @@ services:
       # Caddy can file_server them directly.
       - "./custom-plugin/openproject-livesolutions/app/assets/javascripts/livesolutions:/app/public/javascripts/livesolutions:ro"
     healthcheck:
-      test: ["CMD", "caddy", "version"]
-      interval: 30s
+      # caddy version is a static binary check — it would pass even if the
+      # Caddyfile failed to parse. /healthz (declared in proxy/Caddyfile) is
+      # served by Caddy itself with no backend dependency, so a 200 here proves
+      # both Caddy is alive AND the config loaded cleanly.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz | grep -q OK || exit 1"]
+      interval: 15s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      start_period: 15s
+    # Don't start the proxy until web is healthy — otherwise the proxy
+    # returns 502s during initial boot.
+    depends_on:
+      web:
+        condition: service_healthy
 
   web:
     build:
@@ -65,6 +112,10 @@ services:
       dockerfile: Dockerfile
     hostname: projects.livesolutionsnow.com
     env_file: .env
+    # 2026-10-08 incident: GoodJob scheduler threads were stuck in PG connection
+    # retries and could not release within Docker's 10s default, so SIGKILL
+    # (exit 137) cut them mid-transaction. 60s lets the app drain cleanly.
+    stop_grace_period: 60s
     deploy:
       resources:
         limits:
@@ -100,12 +151,37 @@ services:
       # Angular renders the table rows (request #777 optimization).
       - "./custom-plugin/openproject-livesolutions/app/views/work_packages/index.html.erb:/app/app/views/work_packages/index.html.erb:ro"
     restart: unless-stopped
+    # Wait for db/cache to be healthy and seeder to have completed before
+    # starting web. Without this, web crash-loops during initial boot because
+    # db is still initializing.
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+      seeder:
+        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080${OPENPROJECT_RAILS__RELATIVE__URL_ROOT:-}/health_checks/default"]
-      interval: 10s
-      timeout: 3s
+      # 2026-10-08 incident: previous healthcheck called
+      # `curl -f http://localhost:8080/...` with no Host header. Because
+      # OPENPROJECT_HOST__NAME=projects.livesolutionsnow.com and
+      # OPENPROJECT_HTTPS=true, Rails validates the Host header and rejects
+      # the request with a 301/400 ("Invalid host_name configuration") — see
+      # scripts/env.sh:14-19. The healthcheck ALWAYS failed, so autoheal kept
+      # restarting web. We now pass the same headers scripts/health-check.sh
+      # uses (Host + X-Forwarded-Proto) so the probe reflects real user traffic.
+      test:
+        - "CMD-SHELL"
+        - >-
+          curl -fsS -o /dev/null
+          -H "Host: $${OPENPROJECT_HOST__NAME:-projects.livesolutionsnow.com}"
+          -H "X-Forwarded-Proto: https"
+          http://127.0.0.1:8080$${OPENPROJECT_RAILS__RELATIVE__URL__ROOT:-}/health_checks/default
+          || exit 1
+      interval: 15s
+      timeout: 5s
       retries: 3
-      start_period: 30s
+      start_period: 60s
     labels:
       - autoheal=true
 
@@ -114,6 +190,8 @@ services:
       context: .
       dockerfile: Dockerfile
     env_file: .env
+    # Let GoodJob drain in-flight background jobs before SIGKILL.
+    stop_grace_period: 60s
     deploy:
       resources:
         limits:
@@ -129,12 +207,22 @@ services:
       - "./custom-plugin/openproject-livesolutions/app/views/custom_styles/_inline_css_logo.erb:/app/app/views/custom_styles/_inline_css_logo.erb:ro"
       - "./custom-plugin/openproject-livesolutions/app/views/common/_favicons.html.erb:/app/app/views/common/_favicons.html.erb:ro"
       - "./custom-plugin/openproject-livesolutions/app/views/work_packages/bulk/_errors.html.erb:/app/app/views/work_packages/bulk/_errors.html.erb:ro"
+    # Don't start worker until db/cache are healthy and seeder has run.
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+      seeder:
+        condition: service_completed_successfully
 
   cron:
     build:
       context: .
       dockerfile: Dockerfile
     env_file: .env
+    # Let crond finish its current scheduled task before SIGKILL.
+    stop_grace_period: 60s
     deploy:
       resources:
         limits:
@@ -147,6 +235,13 @@ services:
       - "./openproject-config/branding/generated/favicon.ico:/app/public/favicon.ico:ro"
       - "./openproject-config/branding/generated/logo_openproject.png:/app/app/assets/images/logo_openproject.png:ro"
       - "./openproject-config/branding/generated/logo_openproject_white_big.png:/app/app/assets/images/logo_openproject_white_big.png:ro"
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+      seeder:
+        condition: service_completed_successfully
 
   seeder:
     build:
@@ -167,6 +262,15 @@ services:
           memory: 64M
     # Restart the autoheal supervisor if it exits.
     restart: unless-stopped
+    # Base compose sets AUTOHEAL_INTERVAL=30 (docker-compose.yml:100). 30s
+    # is too aggressive when web is restart-looping: autoheal re-checks web
+    # inside its 60s start_period and thrashes. 60s is the smallest interval
+    # that gives web a full start_period before being declared unhealthy.
+    # AUTOHEAL_START_PERIOD=600 (10 min) silences the very first checks so
+    # services have time to come up after `docker compose up -d`.
+    environment:
+      AUTOHEAL_INTERVAL: "60"
+      AUTOHEAL_START_PERIOD: "600"
 
   hocuspocus:
     deploy:
@@ -176,7 +280,7 @@ services:
           memory: 256M
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "node", "-e", "require('net').createConnection(1234,'localhost').on('connect',function(){this.end()}).on('error',function(){process.exit(1)})"]
+      test: ["CMD", "/nodejs/bin/node", "-e", "require('net').createConnection(1234,'localhost').on('connect',function(){this.end()}).on('error',function(){process.exit(1)})"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -209,6 +313,13 @@ services:
       timeout: 3s
       retries: 3
       start_period: 10s
+
+# IMPORTANT: the openproject-watchdog service is intentionally NOT defined in
+# this file. If it were, `docker compose down` of the openproject project
+# would take the watchdog down too — defeating its only purpose. The watchdog
+# is defined in a separate compose file, `docker-compose.watchdog.yml`, and
+# managed as a separate project (`openproject-watchdog`). See
+# scripts/watchdog-up.sh and docs/INCIDENT-RESPONSE.md §2.4.
 
 networks:
   ai-stack_ai-net:

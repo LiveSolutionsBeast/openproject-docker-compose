@@ -1,0 +1,64 @@
+# OpenProject Watchdog — separate compose project
+# -----------------------------------------------
+# The watchdog is intentionally NOT part of the `openproject` project. If it
+# were, `docker compose down` of the openproject project would also bring
+# down the watchdog, defeating its entire purpose (recovering a stack that
+# was brought down with `docker compose down`).
+#
+# This file defines a separate compose project (`openproject-watchdog`)
+# that operates ON the openproject project (via COMPOSE_PROJECT_NAME) but
+# is itself immune to `docker compose down` of that project.
+#
+# Operations:
+#   docker compose -p openproject-watchdog -f docker-compose.watchdog.yml up -d
+#   docker compose -p openproject-watchdog -f docker-compose.watchdog.yml down
+#   docker logs openproject-watchdog
+#
+# The watchdog is also brought up by scripts/watchdog-up.sh, which is
+# idempotent.
+
+services:
+  openproject-watchdog:
+    # IMPORTANT: keep this image's docker CLI version in sync with the host
+    # Docker engine. The host runs Docker 29.9.0 as of 2026-10-13. Using
+    # docker:27-cli (initial choice) caused the CLI inside the watchdog to
+    # fail every command with "container X is not running" because of an
+    # API version mismatch, and the watchdog itself got SIGKILL'd.
+    image: docker:29-cli
+    container_name: openproject-watchdog
+    init: true
+    restart: unless-stopped
+    working_dir: /home/anthonyturgman/openproject
+    command: ["sh", "/usr/local/bin/watchdog-loop.sh"]
+    environment:
+      # CRITICAL: pin the project name so the watchdog operates on the
+      # openproject project (not on its own openproject-watchdog project).
+      # Without this, `docker compose up` inside the watchdog would see
+      # compose files at /work and label its target project "work", creating
+      # a *second* copy of the stack (work-web-1 etc.).
+      COMPOSE_PROJECT_NAME: openproject
+      WATCHDOG_INTERVAL_SECONDS: "300"
+      WATCHDOG_REQUIRED_SERVICES: "db cache proxy web worker cron relay hocuspocus"
+      COMPOSE_PROJECT_DIR: /home/anthonyturgman/openproject
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # CRITICAL: mount the project tree at the SAME absolute path inside
+      # the watchdog as on the host. The main compose file uses relative
+      # bind mounts (e.g. "./openproject-config/branding/generated/favicon.ico"),
+      # which Docker resolves against the compose file's directory. If the
+      # project lives at /home/anthonyturgman/openproject on the host and
+      # at /work inside the container, the daemon would receive
+      # /work/openproject-config/... as the bind source — which does not
+      # exist on the host. By mounting at the same host path
+      # (/home/anthonyturgman/openproject:/home/anthonyturgman/openproject:ro)
+      # the relative paths inside the compose file resolve to the correct
+      # absolute paths on both sides, and bind mounts work.
+      - /home/anthonyturgman/openproject:/home/anthonyturgman/openproject:ro
+      # The watchdog script itself, mounted at a fixed path so the
+      # `command:` reference is stable.
+      - /home/anthonyturgman/openproject/scripts/watchdog-loop.sh:/usr/local/bin/watchdog-loop.sh:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "0.10"
+          memory: 64M
