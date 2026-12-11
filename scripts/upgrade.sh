@@ -27,6 +27,11 @@ RESTORE_ONLY=false
 FAILED=false
 BACKUP_TIMESTAMP=""
 
+# Captured before any mutation so a rollback can restore the exact image the
+# stack was running before the upgrade.
+PREV_TAG=""
+PREV_WEB_IMAGE=""
+
 usage() {
   echo "Usage: $(basename "$0") [--dry-run] [--no-pull] [--restore-only]"
   exit 1
@@ -62,6 +67,17 @@ docker_compose_config_ok() {
   fi
 }
 
+capture_pre_upgrade_state() {
+  log "=== CAPTURE PRE-UPGRADE STATE ==="
+  PREV_TAG="$(grep -E '^TAG=' .env 2>/dev/null | cut -d= -f2 | tr -d '"' || true)"
+  PREV_WEB_IMAGE="$(docker inspect openproject-web-1 --format '{{.Image}}' 2>/dev/null || echo unknown)"
+  log "Pre-upgrade TAG: ${PREV_TAG:-unset}"
+  log "Pre-upgrade web image ID: ${PREV_WEB_IMAGE}"
+  if [ -z "$PREV_TAG" ]; then
+    fail "Could not read TAG from .env; refusing to upgrade without a known rollback target"
+  fi
+}
+
 pre_upgrade_backup() {
   log "=== PRE-UPGRADE BACKUP ==="
   ${CONTROL_COMPOSE} build || fail "Failed to build control plane"
@@ -71,6 +87,28 @@ pre_upgrade_backup() {
     fail "Backup completed but no manifest was written"
   fi
   log "Backup timestamp: ${BACKUP_TIMESTAMP}"
+
+  # Guard against the silent failure mode where the control plane archives an
+  # empty host path instead of the real named volume: the physical DB backup
+  # must contain a PG_VERSION file and be substantially larger than a stub.
+  local pgdata_file="backups/${BACKUP_TIMESTAMP}-pgdata.tar.gz"
+  if [ ! -s "$pgdata_file" ]; then
+    fail "Physical backup ${pgdata_file} is missing or empty"
+  fi
+  local pgdata_bytes
+  pgdata_bytes="$(stat -c %s "$pgdata_file" 2>/dev/null || echo 0)"
+  if [ "$pgdata_bytes" -lt 1048576 ]; then
+    fail "Physical backup ${pgdata_file} is only ${pgdata_bytes} bytes — the control plane is not archiving the real database volume"
+  fi
+  # Extract the archived cluster version. Do NOT pipe into `grep -q` here:
+  # with `set -o pipefail`, grep exiting early on a match sends SIGPIPE to
+  # the upstream stage, which makes the whole pipeline report failure.
+  local archived_pg_version
+  archived_pg_version="$(zcat "$pgdata_file" 2>/dev/null | tar xOf - ./PG_VERSION 2>/dev/null | tr -d '[:space:]' || true)"
+  if [ -z "$archived_pg_version" ]; then
+    fail "Physical backup ${pgdata_file} contains no PG_VERSION — not a restorable PostgreSQL cluster"
+  fi
+  log "Verified physical backup: ${pgdata_bytes} bytes, archived PG_VERSION=${archived_pg_version}"
 }
 
 pull_upstream() {
@@ -166,6 +204,41 @@ run_upgrade() {
   ${CONTROL_COMPOSE} run --rm upgrade || fail "Database upgrade failed"
 }
 
+# Bring the stack down before the physical backup and the pg_upgrade step.
+# Both require exclusive access to PGDATA: tarring a live cluster yields an
+# inconsistent copy, and pg_upgrade rewrites the data directory in place.
+stop_stack() {
+  if [ "$DRY_RUN" = true ]; then
+    log "[DRY-RUN] Would stop the stack for a consistent backup."
+    return 0
+  fi
+
+  log "=== STOP STACK (consistent backup + safe pg_upgrade) ==="
+  ${COMPOSE_BASE} down || true
+  log "Stack stopped."
+}
+
+# The watchdog recovers a downed stack by running `compose up -d`, which would
+# race the upgrade and start the previous image. Pause it for the duration.
+pause_watchdog() {
+  PAUSE_FILE="${PROJECT_ROOT}/state/.upgrade-in-progress"
+  if [ "$DRY_RUN" = true ]; then
+    log "[DRY-RUN] Would pause the watchdog via ${PAUSE_FILE}."
+    return 0
+  fi
+  mkdir -p "$(dirname "$PAUSE_FILE")"
+  printf 'started=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$PAUSE_FILE"
+  log "Watchdog paused (${PAUSE_FILE})."
+}
+
+resume_watchdog() {
+  PAUSE_FILE="${PROJECT_ROOT}/state/.upgrade-in-progress"
+  if [ -f "$PAUSE_FILE" ]; then
+    rm -f "$PAUSE_FILE"
+    log "Watchdog resumed."
+  fi
+}
+
 restart_stack() {
   if [ "$DRY_RUN" = true ]; then
     log "[DRY-RUN] Would run: docker compose up -d --build --pull always"
@@ -173,7 +246,6 @@ restart_stack() {
   fi
 
   log "=== RESTART STACK ==="
-  ${COMPOSE_BASE} down || true
   ${COMPOSE_BASE} up -d --build --pull always || fail "Stack restart failed"
 }
 
@@ -204,7 +276,14 @@ rollback() {
   fi
   ${CONTROL_COMPOSE} down || true
   RESTORE_TIMESTAMP="${BACKUP_TIMESTAMP}" ${CONTROL_COMPOSE} run --rm restore || fail "Rollback restore failed"
-  ${COMPOSE_BASE} up -d || fail "Rollback restart failed"
+  # Restore the previous image pin so a rollback does not silently run the new
+  # (possibly broken) version against the restored database.
+  if [ -n "$PREV_TAG" ]; then
+    log "Restoring previous image tag: ${PREV_TAG}"
+    sed -i "s|^TAG=.*|TAG=${PREV_TAG}|" .env
+    log "Previous web image ID was ${PREV_WEB_IMAGE}"
+  fi
+  ${COMPOSE_BASE} up -d --build || fail "Rollback restart failed"
   log "Rollback complete. Investigate before trying another upgrade."
 }
 
@@ -214,11 +293,13 @@ rollback() {
 
 if [ "$RESTORE_ONLY" = true ]; then
   log "=== RESTORE-ONLY MODE ==="
+  pause_watchdog
   ${CONTROL_COMPOSE} down || true
   ${CONTROL_COMPOSE} run --rm restore || fail "Restore failed"
   ${COMPOSE_BASE} up -d || fail "Restart after restore failed"
   ./scripts/provision-ls-global-role.sh || fail "Global role provisioning failed"
   ./scripts/health-check.sh
+  resume_watchdog
   exit 0
 fi
 
@@ -226,6 +307,15 @@ fi
 verify_custom_files
 docker_compose_config_ok
 pre_upgrade_feature_check
+capture_pre_upgrade_state
+
+# Pause the watchdog before the stack goes down, and bring it back at the end.
+pause_watchdog
+trap 'resume_watchdog' EXIT
+
+# The physical backup and the pg_upgrade step both need exclusive access to
+# PGDATA, so the stack comes down first.
+stop_stack
 pre_upgrade_backup
 
 # If anything after this point fails, attempt rollback.
@@ -258,6 +348,8 @@ if ! post_upgrade_feature_check; then
   rollback
   exit 1
 fi
+
+resume_watchdog
 
 log "=== UPGRADE COMPLETE ==="
 if [ "$DRY_RUN" = true ]; then

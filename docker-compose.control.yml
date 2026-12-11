@@ -2,6 +2,15 @@ version: "3.7"
 
 volumes:
   pgupgrade:
+  # The running stack stores the database in the named volume
+  # "openproject_pgdata" (see docker-compose.override.yml), NOT in the host
+  # path ${PGDATA}. The control plane MUST mount that same named volume, or
+  # backup/restore/upgrade would operate on an empty host directory while the
+  # real database stayed untouched — producing empty backups and a restore
+  # that silently destroys the live cluster.
+  openproject_pgdata:
+    name: openproject_openproject_pgdata
+    external: true
 
 services:
   db:
@@ -14,7 +23,7 @@ services:
     environment:
       PGDATA: /var/lib/postgresql/data
     volumes:
-      - "${PGDATA:-pgdata}:/var/lib/postgresql/data"
+      - "openproject_pgdata:/var/lib/postgresql/data"
       - "./control:/control"
     entrypoint: ["/control/upgrade/entrypoint.sh"]
   backup:
@@ -25,7 +34,7 @@ services:
       PGDATA: /var/lib/postgresql/data
       OPDATA: /var/openproject/assets
     volumes:
-      - "${PGDATA:-pgdata}:/var/lib/postgresql/data"
+      - "openproject_pgdata:/var/lib/postgresql/data"
       - "${OPDATA:-opdata}:/var/openproject/assets"
       - "./backups:/backups"
       - "./control:/control"
@@ -39,7 +48,7 @@ services:
       OPDATA: /var/openproject/assets
       RESTORE_TIMESTAMP: ${RESTORE_TIMESTAMP:-}
     volumes:
-      - "${PGDATA:-pgdata}:/var/lib/postgresql/data"
+      - "openproject_pgdata:/var/lib/postgresql/data"
       - "${OPDATA:-opdata}:/var/openproject/assets"
       - "./backups:/backups"
       - "./control:/control"

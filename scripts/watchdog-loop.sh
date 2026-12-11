@@ -37,6 +37,14 @@ WORK_DIR="${COMPOSE_PROJECT_DIR:-/home/anthonyturgman/openproject}"
 COMPOSE_FLAGS="-f ${WORK_DIR}/docker-compose.yml -f ${WORK_DIR}/docker-compose.override.yml"
 LOG_TAG="openproject-watchdog"
 
+# Pause marker. scripts/upgrade.sh creates this file for the duration of an
+# upgrade. While it exists the watchdog observes but does NOT recover, because
+# an upgrade deliberately brings the stack down and rebuilds it, and the
+# watchdog's `compose up -d` would race that sequence and start the previous
+# image. The project tree is mounted read-only into the watchdog, so the
+# marker can only be read, never written — the upgrade script owns it.
+PAUSE_FILE="${WORK_DIR}/state/.upgrade-in-progress"
+
 log() {
   printf '[%s] [%s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$LOG_TAG" "$*" >&2
 }
@@ -118,14 +126,18 @@ recover() {
 # main loop
 while :; do
   now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  missing=$(missing_services)
-  if [ -z "$missing" ]; then
-    log "all ${required_count} required services running"
+  if [ -f "$PAUSE_FILE" ]; then
+    log "upgrade in progress (${PAUSE_FILE} present) — skipping recovery"
   else
-    # trim trailing space
-    missing=$(printf '%s' "$missing" | sed 's/ $//')
-    log "missing services: $missing"
-    recover "$missing"
+    missing=$(missing_services)
+    if [ -z "$missing" ]; then
+      log "all ${required_count} required services running"
+    else
+      # trim trailing space
+      missing=$(printf '%s' "$missing" | sed 's/ $//')
+      log "missing services: $missing"
+      recover "$missing"
+    fi
   fi
   # Sleep, but wake up promptly on signal so `docker stop` is responsive.
   # POSIX sh has no sleep-with-signal; use a polling loop of 1s.
