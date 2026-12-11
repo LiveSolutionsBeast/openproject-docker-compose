@@ -54,16 +54,23 @@ log() {
   echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] $*"
 }
 
+# Report a failure and return non-zero. This does NOT exit the script: the
+# caller decides whether to continue, roll back, or abort. Every function
+# that calls fail() must propagate the non-zero status, otherwise the
+# `if ! phase; then rollback` wrappers in main() never fire and a broken
+# upgrade silently "succeeds" (this is exactly how a failed post-upgrade
+# health check used to skip the rollback entirely).
 fail() {
   log "ERROR: $*" >&2
   FAILED=true
-  exit 1
+  return 1
 }
 
 docker_compose_config_ok() {
   log "Verifying Docker Compose configuration merge..."
   if ! ${COMPOSE_BASE} config > /dev/null; then
     fail "Merged compose configuration is invalid. Fix docker-compose.override.yml before continuing."
+    return 1
   fi
 }
 
@@ -78,6 +85,7 @@ capture_pre_upgrade_state() {
   running_version="${running_version#v}"
   if [ -z "$running_version" ]; then
     fail "Could not determine the running OpenProject version; refusing to upgrade without a known rollback target"
+    return 1
   fi
   # Map the running version back to its upstream base tag so a rebuild during
   # rollback pulls the matching pristine upstream image.
@@ -101,11 +109,12 @@ capture_pre_upgrade_state() {
 
 pre_upgrade_backup() {
   log "=== PRE-UPGRADE BACKUP ==="
-  ${CONTROL_COMPOSE} build || fail "Failed to build control plane"
-  ${CONTROL_COMPOSE} run --rm backup || fail "Backup failed"
+  ${CONTROL_COMPOSE} build || { fail "Failed to build control plane"; return 1; }
+  ${CONTROL_COMPOSE} run --rm backup || { fail "Backup failed"; return 1; }
   BACKUP_TIMESTAMP="$(ls -1 backups | grep -E '^[0-9]+-manifest\.txt$' | sort -n | tail -1 | cut -d- -f1)"
   if [ -z "$BACKUP_TIMESTAMP" ]; then
     fail "Backup completed but no manifest was written"
+    return 1
   fi
   log "Backup timestamp: ${BACKUP_TIMESTAMP}"
 
@@ -115,11 +124,13 @@ pre_upgrade_backup() {
   local pgdata_file="backups/${BACKUP_TIMESTAMP}-pgdata.tar.gz"
   if [ ! -s "$pgdata_file" ]; then
     fail "Physical backup ${pgdata_file} is missing or empty"
+    return 1
   fi
   local pgdata_bytes
   pgdata_bytes="$(stat -c %s "$pgdata_file" 2>/dev/null || echo 0)"
   if [ "$pgdata_bytes" -lt 1048576 ]; then
     fail "Physical backup ${pgdata_file} is only ${pgdata_bytes} bytes — the control plane is not archiving the real database volume"
+    return 1
   fi
   # Extract the archived cluster version. Do NOT pipe into `grep -q` here:
   # with `set -o pipefail`, grep exiting early on a match sends SIGPIPE to
@@ -128,6 +139,7 @@ pre_upgrade_backup() {
   archived_pg_version="$(zcat "$pgdata_file" 2>/dev/null | tar xOf - ./PG_VERSION 2>/dev/null | tr -d '[:space:]' || true)"
   if [ -z "$archived_pg_version" ]; then
     fail "Physical backup ${pgdata_file} contains no PG_VERSION — not a restorable PostgreSQL cluster"
+    return 1
   fi
   log "Verified physical backup: ${pgdata_bytes} bytes, archived PG_VERSION=${archived_pg_version}"
 }
@@ -141,7 +153,7 @@ pull_upstream() {
 
   if [ "$DRY_RUN" = true ]; then
     log "[DRY-RUN] Would run: git fetch origin stable/17"
-    git fetch origin stable/17 || fail "git fetch failed"
+    git fetch origin stable/17 || { fail "git fetch failed"; return 1; }
     log "[DRY-RUN] Upstream diff preview:"
     git diff HEAD...origin/stable/17 --stat || true
     git diff HEAD...origin/stable/17 -- docker-compose.yml docker-compose.control.yml control/ .env.example README.md || true
@@ -162,7 +174,7 @@ pull_upstream() {
   cp docker-compose.override.yml /tmp/op-docker-compose.override.yml.pre-pull.$$
   cp .env /tmp/op-env.pre-pull.$$
 
-  git fetch origin stable/17 || fail "git fetch failed"
+  git fetch origin stable/17 || { fail "git fetch failed"; return 1; }
 
   # Try a clean merge first; if it fails, abort and leave repo untouched.
   if ! git merge --no-commit --no-ff origin/stable/17; then
@@ -170,6 +182,7 @@ pull_upstream() {
     cp /tmp/op-docker-compose.override.yml.pre-pull.$$ docker-compose.override.yml
     cp /tmp/op-env.pre-pull.$$ .env
     fail "Automatic merge of upstream changes failed. Resolve manually before re-running."
+    return 1
   fi
 
   # Restore local override files if upstream overwrote them.
@@ -197,7 +210,7 @@ finalize_merge() {
     return 0
   fi
   log "=== FINALIZE UPSTREAM MERGE ==="
-  git commit --no-edit -m "merge: upstream stable/17" || fail "Could not commit the upstream merge"
+  git commit --no-edit -m "merge: upstream stable/17" || { fail "Could not commit the upstream merge"; return 1; }
   log "Committed upstream merge: $(git rev-parse --short HEAD)"
 }
 
@@ -211,12 +224,12 @@ abort_merge() {
 
 pre_upgrade_feature_check() {
   log "=== PRE-UPGRADE FEATURE / COMPATIBILITY CHECK ==="
-  ./scripts/feature-check.sh || fail "Pre-upgrade feature/compatibility check failed"
+  ./scripts/feature-check.sh || { fail "Pre-upgrade feature/compatibility check failed"; return 1; }
 }
 
 post_upgrade_feature_check() {
   log "=== POST-UPGRADE FEATURE / COMPATIBILITY CHECK ==="
-  ./scripts/feature-check.sh || fail "Post-upgrade feature/compatibility check failed"
+  ./scripts/feature-check.sh || { fail "Post-upgrade feature/compatibility check failed"; return 1; }
 }
 
 verify_custom_files() {
@@ -235,6 +248,7 @@ verify_custom_files() {
   for f in "${files[@]}"; do
     if [ ! -f "$f" ]; then
       fail "Customisation missing after update: $f"
+      return 1
     fi
     log "OK: $f"
   done
@@ -248,7 +262,7 @@ run_upgrade() {
 
   log "=== DATABASE UPGRADE (if needed) ==="
   # The upgrade script exits 0 when current PG version == target version.
-  ${CONTROL_COMPOSE} run --rm upgrade || fail "Database upgrade failed"
+  ${CONTROL_COMPOSE} run --rm upgrade || { fail "Database upgrade failed"; return 1; }
 }
 
 # Bring the stack down before the physical backup and the pg_upgrade step.
@@ -267,14 +281,42 @@ stop_stack() {
 
 # The watchdog recovers a downed stack by running `compose up -d`, which would
 # race the upgrade and start the previous image. Pause it for the duration.
+#
+# Two mechanisms, because either alone has a hole:
+#
+#  1. A marker file. The watchdog checks it on every cycle and skips recovery
+#     while it exists. This survives the watchdog being restarted by any other
+#     cause (daemon restart, `docker restart`, a human) during the upgrade.
+#
+#  2. Stopping the watchdog container. The marker check only works if the
+#     running watchdog process has the pause logic compiled in. A shell parses
+#     a script into memory when it starts, so editing watchdog-loop.sh on disk
+#     does NOT change what an already-running watchdog executes — it keeps
+#     running the old code until it is restarted. Stopping the container
+#     removes the race unconditionally.
+#
+# The container is restarted on resume, which also picks up any newer version
+# of watchdog-loop.sh from the bind mount.
 pause_watchdog() {
   PAUSE_FILE="${PROJECT_ROOT}/state/.upgrade-in-progress"
   if [ "$DRY_RUN" = true ]; then
-    log "[DRY-RUN] Would pause the watchdog via ${PAUSE_FILE}."
+    log "[DRY-RUN] Would pause the watchdog via ${PAUSE_FILE} and by stopping the container."
     return 0
   fi
   mkdir -p "$(dirname "$PAUSE_FILE")"
-  printf 'started=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$PAUSE_FILE"
+  # started_epoch lets the watchdog detect a stale marker (e.g. an upgrade
+  # that was SIGKILLed) and resume recovery instead of staying paused forever.
+  printf 'started=%s\nstarted_epoch=%s\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date -u +%s)" > "$PAUSE_FILE"
+  # Stop (not pause) the watchdog so it cannot run a recovery cycle during the
+  # upgrade window. `docker stop` also stops the restart policy from bringing
+  # it straight back.
+  if docker ps --format '{{.Names}}' | grep -Fxq 'openproject-watchdog'; then
+    docker stop openproject-watchdog > /dev/null 2>&1 || true
+    log "Watchdog container stopped."
+  else
+    log "Watchdog container was not running."
+  fi
   log "Watchdog paused (${PAUSE_FILE})."
 }
 
@@ -282,8 +324,16 @@ resume_watchdog() {
   PAUSE_FILE="${PROJECT_ROOT}/state/.upgrade-in-progress"
   if [ -f "$PAUSE_FILE" ]; then
     rm -f "$PAUSE_FILE"
-    log "Watchdog resumed."
   fi
+  # Only restart it if we stopped it in pause_watchdog; a watchdog that was
+  # already down for another reason should stay down.
+  if docker ps -a --format '{{.Names}}' | grep -Fxq 'openproject-watchdog'; then
+    if [ "$(docker inspect -f '{{.State.Running}}' openproject-watchdog 2>/dev/null)" != "true" ]; then
+      docker start openproject-watchdog > /dev/null 2>&1 || true
+      log "Watchdog container restarted."
+    fi
+  fi
+  log "Watchdog resumed."
 }
 
 restart_stack() {
@@ -293,7 +343,7 @@ restart_stack() {
   fi
 
   log "=== RESTART STACK ==="
-  ${COMPOSE_BASE} up -d --build --pull always || fail "Stack restart failed"
+  ${COMPOSE_BASE} up -d --build --pull always || { fail "Stack restart failed"; return 1; }
 }
 
 post_upgrade_health() {
@@ -303,7 +353,7 @@ post_upgrade_health() {
   fi
 
   log "=== POST-UPGRADE HEALTH CHECKS ==="
-  ./scripts/health-check.sh || fail "Post-upgrade health checks failed"
+  ./scripts/health-check.sh || { fail "Post-upgrade health checks failed"; return 1; }
 }
 
 reapply_global_roles() {
@@ -313,17 +363,18 @@ reapply_global_roles() {
   fi
 
   log "=== RE-APPLY GLOBAL ROLES (staff accounts) ==="
-  ./scripts/provision-ls-global-role.sh || fail "Global role provisioning failed"
+  ./scripts/provision-ls-global-role.sh || { fail "Global role provisioning failed"; return 1; }
 }
 
 rollback() {
   log "=== ROLLBACK ==="
+  local rb_failed=false
   if [ -z "$BACKUP_TIMESTAMP" ]; then
     log "No backup timestamp recorded; attempting to restore latest backup."
   fi
   abort_merge
   ${CONTROL_COMPOSE} down || true
-  RESTORE_TIMESTAMP="${BACKUP_TIMESTAMP}" ${CONTROL_COMPOSE} run --rm restore || fail "Rollback restore failed"
+  RESTORE_TIMESTAMP="${BACKUP_TIMESTAMP}" ${CONTROL_COMPOSE} run --rm restore || { fail "Rollback restore failed"; rb_failed=true; }
   # Restore the previous image pin so a rollback does not silently run the new
   # (possibly broken) version against the restored database.
   if [ -n "$PREV_TAG" ]; then
@@ -334,7 +385,11 @@ rollback() {
   # Start the exact image that was running before the upgrade. --no-build keeps
   # the rollback from rebuilding (which would need a registry pull and could
   # fail on its own); the image was re-tagged in capture_pre_upgrade_state.
-  ${COMPOSE_BASE} up -d --no-build || fail "Rollback restart failed"
+  ${COMPOSE_BASE} up -d --no-build || { fail "Rollback restart failed"; rb_failed=true; }
+  if [ "$rb_failed" = true ]; then
+    log "Rollback completed WITH ERRORS. The stack may not be serving."
+    return 1
+  fi
   log "Rollback complete. Investigate before trying another upgrade."
 }
 
@@ -347,21 +402,23 @@ if [ "$RESTORE_ONLY" = true ]; then
   capture_pre_upgrade_state
   pause_watchdog
   ${CONTROL_COMPOSE} down || true
-  ${CONTROL_COMPOSE} run --rm restore || fail "Restore failed"
+  ${CONTROL_COMPOSE} run --rm restore || { fail "Restore failed"; exit 1; }
   # Restart on the image that was running before the restore, so a restored
   # (older) database is not booted by newer application code.
   if [ -n "$PREV_TAG" ]; then
     sed -i "s|^TAG=.*|TAG=${PREV_TAG}|" .env
     log "Restoring previous image tag: ${PREV_TAG}"
   fi
-  ${COMPOSE_BASE} up -d --no-build || fail "Restart after restore failed"
-  ./scripts/provision-ls-global-role.sh || fail "Global role provisioning failed"
+  ${COMPOSE_BASE} up -d --no-build || { fail "Restart after restore failed"; exit 1; }
+  ./scripts/provision-ls-global-role.sh || { fail "Global role provisioning failed"; exit 1; }
   ./scripts/health-check.sh
   resume_watchdog
   exit 0
 fi
 
-# Ensure all customisations are committed/stashed or at least present before mutating
+# Ensure all customisations are committed/stashed or at least present before mutating.
+# These run BEFORE anything is mutated, so a failure here aborts cleanly with
+# no rollback required (the stack is still up and untouched).
 verify_custom_files
 docker_compose_config_ok
 pre_upgrade_feature_check
@@ -374,7 +431,15 @@ trap 'resume_watchdog' EXIT
 # The physical backup and the pg_upgrade step both need exclusive access to
 # PGDATA, so the stack comes down first.
 stop_stack
-pre_upgrade_backup
+
+# If the backup fails, nothing has been mutated yet — there is no database to
+# restore. Bring the stack back up on its current image and abort. Without
+# this, a failed backup would leave the whole stack down.
+if ! pre_upgrade_backup; then
+  log "Backup failed; no data was mutated. Bringing the stack back up."
+  ${COMPOSE_BASE} up -d --no-build || log "WARNING: could not bring the stack back up"
+  exit 1
+fi
 
 # If anything after this point fails, attempt rollback.
 if ! pull_upstream; then
@@ -407,7 +472,13 @@ if ! post_upgrade_feature_check; then
   exit 1
 fi
 
-finalize_merge
+# The upstream merge is only committed once the upgraded stack has proven
+# healthy. If this fails the merge is left staged but the stack is fine, so
+# report it without rolling back the database.
+if ! finalize_merge; then
+  log "WARNING: could not commit the upstream merge. The upgrade itself succeeded;"
+  log "         resolve the merge state manually with 'git commit' or 'git merge --abort'."
+fi
 
 resume_watchdog
 

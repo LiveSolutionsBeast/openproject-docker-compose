@@ -45,6 +45,32 @@ LOG_TAG="openproject-watchdog"
 # marker can only be read, never written — the upgrade script owns it.
 PAUSE_FILE="${WORK_DIR}/state/.upgrade-in-progress"
 
+# The pause marker carries the epoch second it was created. If an upgrade is
+# SIGKILLed the marker is never removed, and the watchdog would then refuse to
+# recover the stack FOREVER — the exact outage it exists to prevent. A marker
+# older than PAUSE_MAX_AGE_SECONDS is therefore treated as stale and ignored.
+PAUSE_MAX_AGE_SECONDS="${WATCHDOG_PAUSE_MAX_AGE_SECONDS:-3600}"
+
+pause_is_active() {
+  [ -f "$PAUSE_FILE" ] || return 1
+  local started now age
+  started="$(cat "$PAUSE_FILE" 2>/dev/null | sed -n 's/^started_epoch=\([0-9]*\).*/\1/p')"
+  if [ -z "$started" ]; then
+    # Unparseable marker: treat it as active but say so, so a stale marker is
+    # visible in the logs rather than silently ignored.
+    log "pause marker present but unreadable — skipping recovery"
+    return 0
+  fi
+  now="$(date -u +%s)"
+  age=$(( now - started ))
+  if [ "$age" -gt "$PAUSE_MAX_AGE_SECONDS" ]; then
+    log "pause marker is stale (${age}s > ${PAUSE_MAX_AGE_SECONDS}s) — resuming recovery"
+    return 1
+  fi
+  log "upgrade in progress (${PAUSE_FILE} present, ${age}s old) — skipping recovery"
+  return 0
+}
+
 log() {
   printf '[%s] [%s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$LOG_TAG" "$*" >&2
 }
@@ -126,8 +152,8 @@ recover() {
 # main loop
 while :; do
   now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  if [ -f "$PAUSE_FILE" ]; then
-    log "upgrade in progress (${PAUSE_FILE} present) — skipping recovery"
+  if pause_is_active; then
+    :
   else
     missing=$(missing_services)
     if [ -z "$missing" ]; then

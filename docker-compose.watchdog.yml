@@ -29,7 +29,12 @@ services:
     init: true
     restart: unless-stopped
     working_dir: /home/anthonyturgman/openproject
-    command: ["sh", "/usr/local/bin/watchdog-loop.sh"]
+    # Run the script from the DIRECTORY bind mount, not from a file bind mount.
+    # A file bind mount pins a single inode: if git replaces watchdog-loop.sh
+    # (new inode), the container keeps reading the OLD file forever. A
+    # directory bind mount resolves the name on every access, so the watchdog
+    # always executes the current version of the script.
+    command: ["sh", "/home/anthonyturgman/openproject/scripts/watchdog-loop.sh"]
     environment:
       # CRITICAL: pin the project name so the watchdog operates on the
       # openproject project (not on its own openproject-watchdog project).
@@ -54,9 +59,12 @@ services:
       # the relative paths inside the compose file resolve to the correct
       # absolute paths on both sides, and bind mounts work.
       - /home/anthonyturgman/openproject:/home/anthonyturgman/openproject:ro
-      # The watchdog script itself, mounted at a fixed path so the
-      # `command:` reference is stable.
-      - /home/anthonyturgman/openproject/scripts/watchdog-loop.sh:/usr/local/bin/watchdog-loop.sh:ro
+      # The watchdog script is reached through the directory bind mount above
+      # (same absolute path on both sides). It is deliberately NOT mounted as a
+      # separate file bind mount: that pins one inode, so a `git checkout` that
+      # replaces the file would leave the container running the old code.
+      # The watchdog is restarted by scripts/upgrade.sh around every upgrade,
+      # which is what re-reads the script.
     deploy:
       resources:
         limits:

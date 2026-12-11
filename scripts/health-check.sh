@@ -33,6 +33,43 @@ fail() {
   FAILED=$((FAILED+1))
 }
 
+# Run a command inside the web container, retrying while the container is
+# still settling. `docker compose exec` fails transiently while a container is
+# being (re)created — which is exactly the window right after an upgrade. A
+# transient failure here must not be reported as a broken customisation, or a
+# successful upgrade would be rolled back for no reason.
+#
+# Usage: web_exec <description> <command...>
+web_exec() {
+  local desc="$1"; shift
+  local attempt
+  for attempt in $(seq 1 10); do
+    if docker compose exec -T web "$@" > /dev/null 2>&1; then
+      return 0
+    fi
+    if [ "$attempt" -eq 10 ]; then
+      log "FAIL: ${desc} (failed after ${attempt} attempts)" >&2
+      FAILED=$((FAILED+1))
+      return 1
+    fi
+    sleep 3
+  done
+  return 1
+}
+
+# Wait until the web container is up and able to run a command. Returns
+# non-zero (without counting a failure) if it never becomes ready.
+wait_for_web() {
+  local attempt
+  for attempt in $(seq 1 30); do
+    if docker compose exec -T web true > /dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
 # ---------------------------------------------------------------------------
 # 1. Container health
 # ---------------------------------------------------------------------------
@@ -68,6 +105,16 @@ fi
 # ---------------------------------------------------------------------------
 # 3. Web health endpoint
 # ---------------------------------------------------------------------------
+# Settle first: right after a restart the web container may still be
+# (re)creating, and every `docker compose exec` against it fails until it is.
+log "Waiting for the web container to settle..."
+if wait_for_web; then
+  log "OK: web container is accepting commands"
+else
+  log "FAIL: web container did not become ready in time" >&2
+  FAILED=$((FAILED+1))
+fi
+
 log "Checking OpenProject health endpoint..."
 for i in $(seq 1 30); do
   if docker compose exec -T web curl -fsS -H 'Host: projects.livesolutionsnow.com' -H 'X-Forwarded-Proto: https' http://localhost:8080/health_checks/default > /dev/null 2>&1; then
@@ -99,30 +146,27 @@ done
 # 5. Custom plugin path mounted
 # ---------------------------------------------------------------------------
 log "Checking custom plugin mount..."
-if docker compose exec -T web test -d /app/plugins/openproject-livesolutions; then
+if web_exec "openproject-livesolutions plugin directory missing" \
+     test -d /app/plugins/openproject-livesolutions; then
   log "OK: openproject-livesolutions plugin directory mounted"
-else
-  fail "openproject-livesolutions plugin directory missing"
 fi
 
 # ---------------------------------------------------------------------------
 # 6. Cloudflare Access initializer present
 # ---------------------------------------------------------------------------
 log "Checking Cloudflare Access initializer..."
-if docker compose exec -T web test -f /app/config/initializers/custom/cloudflare_access_auth.rb; then
+if web_exec "cloudflare_access_auth.rb initializer missing (SSO will break)" \
+     test -f /app/config/initializers/custom/cloudflare_access_auth.rb; then
   log "OK: cloudflare_access_auth.rb initializer present"
-else
-  fail "cloudflare_access_auth.rb initializer missing (SSO will break)"
 fi
 
 # ---------------------------------------------------------------------------
 # 7. Premium feature unlock initializer mounted
 # ---------------------------------------------------------------------------
 log "Checking premium feature unlock initializer..."
-if docker compose exec -T web test -f /app/config/initializers/custom/community_unlock.rb; then
+if web_exec "community_unlock.rb initializer missing; premium features will re-lock" \
+     test -f /app/config/initializers/custom/community_unlock.rb; then
   log "OK: community_unlock.rb initializer present (premium features remain unlocked)"
-else
-  fail "community_unlock.rb initializer missing; premium features will re-lock"
 fi
 
 # ---------------------------------------------------------------------------
@@ -139,24 +183,22 @@ fi
 # 7a. Hierarchy collapse state migration applied
 # ---------------------------------------------------------------------------
 log "Checking hierarchy collapse state migration..."
-if docker compose exec -T web /app/bin/rails runner "exit(UserHierarchyCollapseState.table_exists? ? 0 : 1)" > /dev/null 2>&1; then
+if web_exec "user_hierarchy_collapse_states table missing (migration not applied)" \
+     /app/bin/rails runner "exit(UserHierarchyCollapseState.table_exists? ? 0 : 1)"; then
   log "OK: user_hierarchy_collapse_states table exists"
-else
-  fail "user_hierarchy_collapse_states table missing (migration not applied)"
 fi
 
 # ---------------------------------------------------------------------------
 # 7b. Pagination default patch active (API default pageSize is 100)
 # ---------------------------------------------------------------------------
 log "Checking pagination default patch..."
-if docker compose exec -T web /app/bin/rails runner "
+if web_exec "API default pageSize is not 100 (pagination patch not active)" \
+     /app/bin/rails runner "
   q = Query.new_default
   h = API::V3::Queries::QueryParamsRepresenter.new(q).to_h
   exit(h[:pageSize] == 100 ? 0 : 1)
-" > /dev/null 2>&1; then
+"; then
   log "OK: API default pageSize is 100"
-else
-  fail "API default pageSize is not 100 (pagination patch not active)"
 fi
 
 
@@ -165,10 +207,9 @@ fi
 # 7d. Live Solutions user provisioning initializer present
 # ---------------------------------------------------------------------------
 log "Checking Live Solutions user provisioning initializer..."
-if docker compose exec -T web test -f /app/config/initializers/custom/ls_user_provisioning.rb; then
+if web_exec "ls_user_provisioning.rb initializer missing (new staff accounts get no global role)" \
+     test -f /app/config/initializers/custom/ls_user_provisioning.rb; then
   log "OK: ls_user_provisioning.rb initializer present"
-else
-  fail "ls_user_provisioning.rb initializer missing (new staff accounts get no global role)"
 fi
 
 # ---------------------------------------------------------------------------
