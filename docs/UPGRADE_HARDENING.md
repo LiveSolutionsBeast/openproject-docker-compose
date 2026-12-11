@@ -18,7 +18,7 @@ It is stored in `docs/` (not in the upstream `README.md`) so it survives
 | Cloudflare Access SSO | `openproject-config/initializers/cloudflare_access_auth.rb` mounted to `/app/config/initializers/custom/` | Verified present by health check |
 | Hierarchy collapse state (#777) | `db/migrate/20260825210000_create_user_hierarchy_collapse_states.rb` + backend API | Migration must be run after image rebuild; state persists per user across browsers |
 | Pagination default 100 (#778) | `lib/open_project/livesolutions/patches/query_params_representer_patch.rb` | Enforced at API level for all users and queries |
-| Premium feature unlock | `openproject-config/initializers/community_unlock.rb` mounted to `/app/config/initializers/custom/` | 22 enterprise features unlocked; verified present by feature check |
+| Premium feature unlock | `openproject-config/initializers/community_unlock.rb` mounted to `/app/config/initializers/custom/` | 23 enterprise features unlocked; verified present by feature check |
 | Staff global role | Global role `LiveSolutions User` (DB) + `openproject-config/initializers/ls_user_provisioning.rb` | Role + permissions + assignments re-applied after every upgrade/restore by `scripts/provision-ls-global-role.sh`; asserted by health check |
 | Request portal plugin | `custom-plugin/openproject-request-portal/` copied into the image by `Dockerfile` | Tracked in git; build fails if the gemspec is missing |
 | Proxy / Caddyfile | `proxy/Caddyfile` bind-mounted | Preserved during `git pull` by upgrade wrapper |
@@ -169,7 +169,7 @@ It verifies:
 
 ## 7. Premium features
 
-The deployment unlocks 22 OpenProject Enterprise features via
+The deployment unlocks 23 OpenProject Enterprise features via
 `openproject-config/initializers/community_unlock.rb` (see
 `docs/PREMIUM_FEATURE_UNLOCK_PLAN.md`). This file is mounted into the
 container just like the Cloudflare Access initializer.
@@ -177,7 +177,8 @@ container just like the Cloudflare Access initializer.
 Before any upgrade, the feature check verifies:
 
 - `community_unlock.rb` exists and is mounted.
-- All 22 expected feature symbols are present in the unlock list.
+- All 23 expected feature symbols are present in the unlock list, and the count in the
+  initializer matches the expected list.
 - Upsell banner suppression (`ee_hide_banners = true`) is configured.
 
 After the upgrade, the same checks run again; if any fail, the orchestrator

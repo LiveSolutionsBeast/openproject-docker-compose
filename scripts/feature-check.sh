@@ -266,7 +266,7 @@ log "=== Feature: Community premium feature unlock ==="
 if [ -f "openproject-config/initializers/community_unlock.rb" ]; then
   ok "community_unlock.rb initializer exists"
 else
-  fail "community_unlock.rb initializer is missing; 22 premium features will re-lock after upgrade"
+  fail "community_unlock.rb initializer is missing; the premium features will re-lock after upgrade"
 fi
 
 if docker compose exec -T web test -f /app/config/initializers/custom/community_unlock.rb; then
@@ -308,6 +308,26 @@ for sym in "${expected_unlocked[@]}"; do
     fail "Premium feature symbol missing: ${sym}"
   fi
 done
+
+# The expected list above and the FEATURES constants in the initializer must
+# agree. Without this, a feature could be dropped from the initializer while
+# the check still passed (the check only tests that the symbol appears
+# somewhere in the file), and the count would silently drift.
+#
+# Count only the entries inside the %i[...] literals — a plain line match
+# would also pick up unrelated Ruby keywords in the rest of the file.
+declared_count="$(awk '
+  /%i\[/            { inlist = 1; next }
+  inlist && /\]/    { inlist = 0; next }
+  inlist && NF      { count++ }
+  END               { print count + 0 }
+' openproject-config/initializers/community_unlock.rb)"
+expected_count="${#expected_unlocked[@]}"
+if [ "$declared_count" = "$expected_count" ]; then
+  ok "Premium feature count matches: ${expected_count} features"
+else
+  fail "Premium feature count mismatch: initializer declares ${declared_count}, check expects ${expected_count}"
+fi
 
 if grep -q 'Setting.ee_hide_banners = true' openproject-config/initializers/community_unlock.rb; then
   ok "Upsell banners suppressed (ee_hide_banners = true)"
