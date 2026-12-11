@@ -69,12 +69,33 @@ docker_compose_config_ok() {
 
 capture_pre_upgrade_state() {
   log "=== CAPTURE PRE-UPGRADE STATE ==="
-  PREV_TAG="$(grep -E '^TAG=' .env 2>/dev/null | cut -d= -f2 | tr -d '"' || true)"
+  # The rollback target must be the version that is ACTUALLY RUNNING, not the
+  # tag in .env. The tag is pinned to the new version before the upgrade runs
+  # (that is the whole point of pinning it), so reading .env here would make a
+  # rollback restore the old database but boot the NEW code against it.
+  local running_version
+  running_version="$(docker compose exec -T web cat /app/PRODUCT_VERSION 2>/dev/null | tr -d '[:space:]' || true)"
+  running_version="${running_version#v}"
+  if [ -z "$running_version" ]; then
+    fail "Could not determine the running OpenProject version; refusing to upgrade without a known rollback target"
+  fi
+  # Map the running version back to its upstream base tag so a rebuild during
+  # rollback pulls the matching pristine upstream image.
+  PREV_TAG="${running_version}-slim"
   PREV_WEB_IMAGE="$(docker inspect openproject-web-1 --format '{{.Image}}' 2>/dev/null || echo unknown)"
-  log "Pre-upgrade TAG: ${PREV_TAG:-unset}"
+  log "Running OpenProject version: ${running_version}"
+  log "Rollback base tag: ${PREV_TAG}"
   log "Pre-upgrade web image ID: ${PREV_WEB_IMAGE}"
-  if [ -z "$PREV_TAG" ]; then
-    fail "Could not read TAG from .env; refusing to upgrade without a known rollback target"
+  # Record the image the stack is running right now. Rollback re-tags it under
+  # the namespaced image name and starts it with --no-build, so the rollback
+  # does not depend on rebuilding or on network access to a registry.
+  if [ -n "$PREV_WEB_IMAGE" ] && [ "$PREV_WEB_IMAGE" != "unknown" ]; then
+    if docker image inspect "$PREV_WEB_IMAGE" > /dev/null 2>&1; then
+      docker tag "$PREV_WEB_IMAGE" "openproject-livesolutions/openproject:${PREV_TAG}" || true
+      log "Tagged pre-upgrade image as openproject-livesolutions/openproject:${PREV_TAG}"
+    else
+      log "WARNING: pre-upgrade image ${PREV_WEB_IMAGE} is no longer present locally; rollback will need to rebuild it."
+    fi
   fi
 }
 
@@ -160,6 +181,32 @@ pull_upstream() {
     cp /tmp/op-env.pre-pull.$$ .env
     log "Restored .env after merge"
   fi
+}
+
+# `git merge --no-commit` leaves the repository in a MERGING state with the
+# upstream changes staged but uncommitted. If the upgrade then fails, the
+# next `git pull`/`git merge` would refuse with "you have not concluded your
+# merge". Commit the merge once the upgraded stack is healthy, and abort it
+# if we roll back.
+finalize_merge() {
+  if [ "$DRY_RUN" = true ]; then
+    log "[DRY-RUN] Would commit the upstream merge."
+    return 0
+  fi
+  if [ ! -f .git/MERGE_HEAD ]; then
+    return 0
+  fi
+  log "=== FINALIZE UPSTREAM MERGE ==="
+  git commit --no-edit -m "merge: upstream stable/17" || fail "Could not commit the upstream merge"
+  log "Committed upstream merge: $(git rev-parse --short HEAD)"
+}
+
+abort_merge() {
+  if [ ! -f .git/MERGE_HEAD ]; then
+    return 0
+  fi
+  log "Aborting upstream merge (rolling back)."
+  git merge --abort 2>/dev/null || true
 }
 
 pre_upgrade_feature_check() {
@@ -274,6 +321,7 @@ rollback() {
   if [ -z "$BACKUP_TIMESTAMP" ]; then
     log "No backup timestamp recorded; attempting to restore latest backup."
   fi
+  abort_merge
   ${CONTROL_COMPOSE} down || true
   RESTORE_TIMESTAMP="${BACKUP_TIMESTAMP}" ${CONTROL_COMPOSE} run --rm restore || fail "Rollback restore failed"
   # Restore the previous image pin so a rollback does not silently run the new
@@ -283,7 +331,10 @@ rollback() {
     sed -i "s|^TAG=.*|TAG=${PREV_TAG}|" .env
     log "Previous web image ID was ${PREV_WEB_IMAGE}"
   fi
-  ${COMPOSE_BASE} up -d --build || fail "Rollback restart failed"
+  # Start the exact image that was running before the upgrade. --no-build keeps
+  # the rollback from rebuilding (which would need a registry pull and could
+  # fail on its own); the image was re-tagged in capture_pre_upgrade_state.
+  ${COMPOSE_BASE} up -d --no-build || fail "Rollback restart failed"
   log "Rollback complete. Investigate before trying another upgrade."
 }
 
@@ -293,10 +344,17 @@ rollback() {
 
 if [ "$RESTORE_ONLY" = true ]; then
   log "=== RESTORE-ONLY MODE ==="
+  capture_pre_upgrade_state
   pause_watchdog
   ${CONTROL_COMPOSE} down || true
   ${CONTROL_COMPOSE} run --rm restore || fail "Restore failed"
-  ${COMPOSE_BASE} up -d || fail "Restart after restore failed"
+  # Restart on the image that was running before the restore, so a restored
+  # (older) database is not booted by newer application code.
+  if [ -n "$PREV_TAG" ]; then
+    sed -i "s|^TAG=.*|TAG=${PREV_TAG}|" .env
+    log "Restoring previous image tag: ${PREV_TAG}"
+  fi
+  ${COMPOSE_BASE} up -d --no-build || fail "Restart after restore failed"
   ./scripts/provision-ls-global-role.sh || fail "Global role provisioning failed"
   ./scripts/health-check.sh
   resume_watchdog
@@ -348,6 +406,8 @@ if ! post_upgrade_feature_check; then
   rollback
   exit 1
 fi
+
+finalize_merge
 
 resume_watchdog
 
