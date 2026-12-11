@@ -1,0 +1,110 @@
+{
+  "session_id": "20261210-openproject-upgrade-17.9.11",
+  "created_at": "2026-12-10T18:20:00-08:00",
+  "objective": "Upgrade the Live Solutions OpenProject deployment from 17.8.0 to 17.9.11 (latest 17.x patch, includes three GHSA security fixes) without breaking the existing architecture: Cloudflare Access SSO, premium-feature unlock, custom plugins/patches, Live Solutions global role, branding, request portal, PostgreSQL 17 volume, hocuspocus collaboration.",
+  "status": "planned",
+  "current_state": {
+    "openproject_version": "17.8.0",
+    "image": "openproject/openproject:17-slim (custom build on top of upstream)",
+    "database": "PostgreSQL 17 (pinned by docker-compose.override.yml)",
+    "hocuspocus": "openproject/hocuspocus:17.8.0",
+    "upstream_compose_delta": "origin/stable/17 changes only docker-compose.yml (hocuspocus 17.8.0 -> 17.9.11) and a .env.example comment"
+  },
+  "target_state": {
+    "openproject_version": "17.9.11",
+    "database": "PostgreSQL 17 (unchanged - 17.9.x does not require PostgreSQL 18)",
+    "hocuspocus": "openproject/hocuspocus:17.9.11",
+    "customizations": "all unchanged and verified after the upgrade"
+  },
+  "tasks": [
+    {
+      "id": "1",
+      "description": "Pre-flight: record current versions, confirm disk space, confirm git working tree is clean and committed, and take a fresh logical DB dump (pg_dump) as a second rollback path.",
+      "verification": "docker exec openproject-web-1 cat /app/PRODUCT_VERSION -> v17.9.11 later; before: v17.8.0; ls -lh state/backups/*.sql.gz shows a fresh dump; git status --porcelain is empty",
+      "risk_level": "low",
+      "backup_required": true,
+      "rollback_steps": ["n/a - read-only pre-flight"],
+      "status": "pending"
+    },
+    {
+      "id": "2",
+      "description": "Pin the upstream base image instead of floating on '17-slim': set TAG=17.9.11-slim in .env. The Dockerfile base is now a build argument (BASE_IMAGE) wired to ${TAG}, so the build is deterministic and reversible by changing one line.",
+      "verification": "docker compose config | grep -A2 BASE_IMAGE shows openproject/openproject:17.9.11-slim",
+      "risk_level": "low",
+      "backup_required": false,
+      "rollback_steps": ["sed -i 's/^TAG=.*/TAG=17-slim/' .env"],
+      "status": "pending"
+    },
+    {
+      "id": "3",
+      "description": "Give the custom build its own image tag (openproject-livesolutions/openproject:${TAG:-17-slim}) for web/worker/cron/seeder in docker-compose.override.yml, so a stray 'docker compose pull' can never overwrite the custom image with the pristine upstream one. Verified experimentally that 'docker compose up --build --pull always' tolerates a failing pull when a build context exists.",
+      "verification": "docker compose config shows the new image name for web/worker/cron/seeder; after 'docker compose up -d --build', docker inspect openproject-web-1 shows the custom image and /app/plugins/openproject-livesolutions exists",
+      "risk_level": "medium",
+      "backup_required": false,
+      "rollback_steps": ["git revert the docker-compose.override.yml image-name change", "docker compose up -d --build --pull always"],
+      "status": "pending"
+    },
+    {
+      "id": "4",
+      "description": "Merge upstream compose changes: git fetch origin stable/17 && git merge origin/stable/17 (expect a clean merge touching only docker-compose.yml and .env.example). Do NOT merge upstream .env or docker-compose.override.yml over the local ones.",
+      "verification": "git log --oneline -1 origin/stable/17; git diff HEAD --stat shows only docker-compose.yml and .env.example; docker compose config still validates",
+      "risk_level": "medium",
+      "backup_required": true,
+      "rollback_steps": ["git merge --abort", "git reset --hard fix/upgrade-survival-hardening"],
+      "status": "pending"
+    },
+    {
+      "id": "5",
+      "description": "Run the hardened upgrade wrapper: ./scripts/upgrade.sh (verify_custom_files -> feature check -> physical backup -> upstream merge -> pg upgrade check -> docker compose up -d --build --pull always -> global-role re-apply -> health check -> feature check -> automatic rollback on any failure).",
+      "verification": "scripts/upgrade.sh exits 0 and logs 'UPGRADE COMPLETE'; a new backups/<ts>-manifest.txt exists",
+      "risk_level": "high",
+      "backup_required": true,
+      "rollback_steps": ["./scripts/upgrade.sh --restore-only", "RESTORE_TIMESTAMP=<ts> docker compose -f docker-compose.yml -f docker-compose.control.yml run --rm restore && docker compose up -d"],
+      "status": "pending"
+    },
+    {
+      "id": "6",
+      "description": "Confirm the application actually moved to 17.9.11 and that the automatic 17.8 -> 17.9 database migrations ran cleanly.",
+      "verification": "docker exec openproject-web-1 cat /app/PRODUCT_VERSION -> v17.9.11; SELECT max(version) FROM schema_migrations is newer than the pre-upgrade value; no 'Migration aborted' in the web/worker logs",
+      "risk_level": "low",
+      "backup_required": false,
+      "rollback_steps": ["n/a - verification only"],
+      "status": "pending"
+    },
+    {
+      "id": "7",
+      "description": "Verify every customization survived: Cloudflare Access SSO login, premium unlock (23 features), Live Solutions theme CSS, LiveSolutions User global role on all staff accounts, request portal routes, pagination patch (pageSize=100), hierarchy-collapse table, hocuspocus collaboration container health, custom plugins loaded.",
+      "verification": "./scripts/health-check.sh -> HEALTH CHECK PASSED (includes the new 7d/7e/7f global-role sections); ./scripts/feature-check.sh -> PASS; curl -sS https://projects.livesolutionsnow.com/request -> portal page renders",
+      "risk_level": "low",
+      "backup_required": false,
+      "rollback_steps": ["n/a - verification only"],
+      "status": "pending"
+    },
+    {
+      "id": "8",
+      "description": "Update the operator documentation and session artifacts (docs/UPGRADE_HARDENING.md, PROGRESS-*.md, change-log-*.json) and commit the upgrade on its own branch.",
+      "verification": "git log --oneline shows the upgrade commit; docs mention 17.9.11 as the running version",
+      "risk_level": "low",
+      "backup_required": false,
+      "rollback_steps": ["git revert <upgrade-commit>"],
+      "status": "pending"
+    }
+  ],
+  "files_to_modify": [
+    "/home/anthonyturgman/openproject/.env",
+    "/home/anthonyturgman/openproject/docker-compose.override.yml",
+    "/home/anthonyturgman/openproject/docker-compose.yml",
+    "/home/anthonyturgman/openproject/docs/UPGRADE_HARDENING.md"
+  ],
+  "files_to_create": [
+    "/home/anthonyturgman/openproject/PROGRESS-20261210-openproject-upgrade-17.9.11.md",
+    "/home/anthonyturgman/openproject/change-log-20261210-openproject-upgrade-17.9.11.json"
+  ],
+  "files_to_remove": [],
+  "secrets_involved": false,
+  "notes": [
+    "All custom patch targets were diffed against upstream v17.9.11 and are byte-identical (lib/api/decorators/query_params_representer.rb, app/services/work_packages/shared/all_days.rb, app/models/relation.rb, app/models/user_preference.rb, app/models/enterprise_token.rb). Only app/controllers/concerns/accounts/current_user.rb changed, and not in the patched method (find_current_user); the change was in the WWW-Authenticate header call.",
+    "17.8.0 is affected by GHSA-4p83-c4wg-59q4, GHSA-c5j2-2mfg-49h7 and GHSA-r374-cr8p-hmp9, all fixed in 17.8.1/17.9.0. 17.9.11 additionally carries GHSA-2292-2q7f-ghgj.",
+    "OpenProject 18.0.2 is NOT part of this plan - see docs/OPENPROJECT-18-UPGRADE-READINESS.md. It requires a PostgreSQL 17 -> 18 migration, a theme/plugin review and post-upgrade admin work (status categories, type variants)."
+  ]
+}

@@ -19,8 +19,11 @@ It is stored in `docs/` (not in the upstream `README.md`) so it survives
 | Hierarchy collapse state (#777) | `db/migrate/20260825210000_create_user_hierarchy_collapse_states.rb` + backend API | Migration must be run after image rebuild; state persists per user across browsers |
 | Pagination default 100 (#778) | `lib/open_project/livesolutions/patches/query_params_representer_patch.rb` | Enforced at API level for all users and queries |
 | Premium feature unlock | `openproject-config/initializers/community_unlock.rb` mounted to `/app/config/initializers/custom/` | 22 enterprise features unlocked; verified present by feature check |
+| Staff global role | Global role `LiveSolutions User` (DB) + `openproject-config/initializers/ls_user_provisioning.rb` | Role + permissions + assignments re-applied after every upgrade/restore by `scripts/provision-ls-global-role.sh`; asserted by health check |
+| Request portal plugin | `custom-plugin/openproject-request-portal/` copied into the image by `Dockerfile` | Tracked in git; build fails if the gemspec is missing |
 | Proxy / Caddyfile | `proxy/Caddyfile` bind-mounted | Preserved during `git pull` by upgrade wrapper |
 | Secrets | `.env` (gitignored) | Never committed; restored automatically after `git pull` |
+| All of the above | Git-tracked files | Every runtime-critical customisation is committed. `git clean -fdx` or a fresh clone now reproduces the working stack; `Dockerfile` fails the build when a required file is missing |
 
 ## 2. Files added by hardening
 
@@ -60,7 +63,9 @@ present, and prints the commands it would run. No containers are modified.
 The wrapper executes, in order:
 
 1. Verifies the merged Docker Compose configuration is valid.
-2. Verifies all custom files exist.
+2. Verifies all custom files exist (including the request-portal plugin, the
+   SSO initializer, the premium-unlock initializer and the user-provisioning
+   initializer/script).
 3. Takes an **offline physical backup** of PGDATA and OPDATA with a timestamped
    manifest in `backups/`.
 4. Pulls upstream changes (`git pull origin stable/17`).
@@ -69,8 +74,26 @@ The wrapper executes, in order:
 5. Runs the database major-version upgrade container only if the PG version
    changed.
 6. Restarts the stack with `docker compose up -d --build --pull always`.
-7. Runs `./scripts/health-check.sh`. If it fails, **automatically restores the
+7. Re-applies the `LiveSolutions User` global role to every staff account
+   (`./scripts/provision-ls-global-role.sh`) — idempotent, safe to repeat.
+8. Runs `./scripts/health-check.sh`. If it fails, **automatically restores the
    backup and restarts the previous version**.
+9. Runs the premium-feature check a second time.
+
+### 3.3 Repairing global roles on demand
+
+If staff accounts lost their global role (for example after restoring an old
+backup), re-apply it without a full upgrade:
+
+```bash
+./scripts/provision-ls-global-role.sh
+```
+
+The script creates the `LiveSolutions User` global role when it is missing,
+restores its three permissions (`add_project`, `view_all_principals`,
+`view_user_email`) and grants it to every non-admin account on
+`@livesolutionsnow.com`. It is idempotent: a second run reports
+`granted=0`.
 
 ## 4. Manual rollback
 
@@ -116,6 +139,10 @@ It verifies:
 - The Live Solutions brand CSS is reachable.
 - The custom plugin directory is mounted.
 - The Cloudflare Access initializer is present.
+- The Live Solutions user-provisioning initializer is present.
+- The `LiveSolutions User` global role exists and carries all three
+  permissions (`add_project`, `view_all_principals`, `view_user_email`).
+- Every non-admin `@livesolutionsnow.com` account holds that global role.
 - The hierarchy-collapse backend migration has been applied
   (`user_hierarchy_collapse_states` table exists).
 - The pagination-default patch is active (an API query returns `pageSize=100`
@@ -141,9 +168,12 @@ rolls back to the pre-upgrade backup so the premium features stay unlocked.
 
 ## 8. Important caveats
 
-- **`.env` and `docker-compose.override.yml` are gitignored.** The upgrade
-  wrapper restores them after `git pull`, but you should keep an encrypted
-  off-host copy of `.env` as well.
+- **`.env` is gitignored** and must never be committed; the upgrade wrapper
+  restores it after `git pull`, but you should keep an encrypted off-host copy
+  as well. `docker-compose.override.yml` is listed in `.gitignore` **and
+  tracked** in this fork — tracked files ignore `.gitignore`, so the override
+  (branding mounts, initializers mount, health checks) does survive a pull.
+  Do not `git rm --cached` it.
 - **`backups/` may be owned by root** if created by the control-plane container.
   Ensure the host user can write to it, or `chown -R 1000:1000 backups/` after
   the first backup.

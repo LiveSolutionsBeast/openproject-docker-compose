@@ -1,4 +1,7 @@
-FROM openproject/openproject:17-slim
+# The base image is a build argument so the upstream OpenProject version can be
+# pinned (or floated with ${TAG}) instead of being hardcoded here.
+ARG BASE_IMAGE=openproject/openproject:17-slim
+FROM ${BASE_IMAGE}
 
 # --- Phase 1: Install system deps needed at build time ---
 USER root
@@ -8,14 +11,20 @@ RUN apt-get update \
 
 # --- Phase 1b: Fail loudly if a required customisation is missing ---
 # A partial clone or an accidental `git clean` would otherwise produce a
-# container without SSO, premium unlock or user provisioning.
-RUN test -f custom-plugin/openproject-livesolutions/openproject-livesolutions.gemspec \
-    && test -f custom-plugin/openproject-request-portal/openproject-request-portal.gemspec \
-    && test -f openproject-config/initializers/cloudflare_access_auth.rb \
-    && test -f openproject-config/initializers/community_unlock.rb \
-    && test -f openproject-config/initializers/ls_user_provisioning.rb \
-    && test -f proxy/Caddyfile \
-    && test -f smtp-relay/relay.py
+# container without SSO, premium unlock or user provisioning. The build
+# context is bind-mounted read-only for the check only.
+RUN --mount=type=bind,target=/ctx \
+    set -e; \
+    for f in \
+        custom-plugin/openproject-livesolutions/openproject-livesolutions.gemspec \
+        custom-plugin/openproject-request-portal/openproject-request-portal.gemspec \
+        openproject-config/initializers/cloudflare_access_auth.rb \
+        openproject-config/initializers/community_unlock.rb \
+        openproject-config/initializers/ls_user_provisioning.rb \
+        proxy/Caddyfile \
+        smtp-relay/relay.py; do \
+        if [ ! -f "/ctx/$f" ]; then echo "MISSING CUSTOMISATION: $f" >&2; exit 1; fi; \
+    done
 
 # --- Phase 2: Copy custom plugins into the plugins directory ---
 COPY --chown=app:app custom-plugin/openproject-livesolutions  /app/plugins/openproject-livesolutions

@@ -13,6 +13,10 @@ cd "$PROJECT_ROOT"
 
 PUBLIC_URL="${OPENPROJECT_BASE_URL:-https://projects.livesolutionsnow.com}"
 INTERNAL_PROXY="http://proxy:80"
+# Cloudflare Managed Challenge answers 403 (cf-mitigated: challenge) to the
+# default curl User-Agent. Without a browser UA every public endpoint looks
+# down, which would trigger a false rollback during an upgrade.
+UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
 FAILED=0
 
 log() {
@@ -125,7 +129,7 @@ fi
 # 7. Public site returns 200 and contains login form
 # ---------------------------------------------------------------------------
 log "Checking public login page via Cloudflare Tunnel..."
-if curl -fsS -L --max-time 30 "${PUBLIC_URL}/login" > /dev/null 2>&1; then
+if curl -fsS -L --max-time 30 -A "$UA" "${PUBLIC_URL}/login" > /dev/null 2>&1; then
   log "OK: public URL ${PUBLIC_URL}/login reachable"
 else
   warn "Public URL ${PUBLIC_URL}/login not reachable (may be expected from this host)"
@@ -224,7 +228,7 @@ fi
 # 7c. Global status endpoint (status.livesolutionsnow.com/healthz)
 # ---------------------------------------------------------------------------
 log "Checking global status endpoint..."
-if curl -fsS -L --max-time 30 "https://status.livesolutionsnow.com/healthz" 2>/dev/null | grep -q "OK"; then
+if curl -fsS -L --max-time 30 -A "$UA" "https://status.livesolutionsnow.com/healthz" 2>/dev/null | grep -q "OK"; then
   log "OK: https://status.livesolutionsnow.com/healthz returns OK"
 else
   warn "Global status endpoint did not return OK"

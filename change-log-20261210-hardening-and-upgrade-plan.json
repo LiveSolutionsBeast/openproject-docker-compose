@@ -1,0 +1,82 @@
+{
+  "session_id": "20261210-hardening-and-upgrade-plan",
+  "timestamp_iso8601": "2026-12-10T18:35:00-08:00",
+  "performed_by": "opencode-agent",
+  "phase": "hardening-and-upgrade-plan",
+  "summary": "Deleted Parham Javadin permanently; tracked every runtime-critical customization in git so it survives upgrades/rebuilds; added idempotent global-role provisioning wired into the upgrade wrapper, new health-check assertions, a Docker build guard and a deterministic base-image argument; analysed the OpenProject update path (17.8.0 -> 17.9.11 feasible, 18.0 deferred) and wrote the upgrade plan.",
+  "changes": [
+    {
+      "id": 1,
+      "file": "database: users/members (user id 12)",
+      "description": "Parham Javadin (parham@livesolutionsnow.com) permanently deleted via Users::DeleteService -> Principals::DeleteJob. He had 0 work packages, 0 journals, 0 time entries and 4 project memberships; the job finished with no error and the users row is gone.",
+      "before": "active user id 12 with 4 project memberships",
+      "after": "row deleted, memberships 0",
+      "rollback_steps": ["Restore from state/backups/openproject-pre-userdeletion-*.sql.gz and re-create the account with the same mail/login"]
+    },
+    {
+      "id": 2,
+      "file": "git: tracked openproject-config/initializers/*.rb, custom-plugin/openproject-request-portal/**, smtp-relay/**, scripts/*, configs/, brand/, clickup-migration/, docs/*",
+      "description": "SSO initializer, premium-unlock initializer, request-portal plugin, smtp relay and the operational scripts previously existed only on disk: a fresh clone or 'git clean' would have silently broken SSO, the premium unlock and the image build. All are now tracked.",
+      "before": "untracked (disk only)",
+      "after": "tracked in git (branch fix/upgrade-survival-hardening, commit 1660061)",
+      "rollback_steps": ["git rm --cached <paths>"]
+    },
+    {
+      "id": 3,
+      "file": "/home/anthonyturgman/openproject/scripts/provision-ls-global-role.sh + scripts/provision-ls-global-role.rb",
+      "description": "New idempotent repair pass that recreates the 'LiveSolutions User' global role, restores its three permissions and grants it to every non-admin @livesolutionsnow.com account. On first run it granted the role to sean@ and ai-agent-bot@ (staff accounts created before the fix).",
+      "before": "role existed only as a manual DB change plus an after_create callback",
+      "after": "repeatable repair script, safe to run at any time",
+      "rollback_steps": ["rm scripts/provision-ls-global-role.sh scripts/provision-ls-global-role.rb"]
+    },
+    {
+      "id": 4,
+      "file": "/home/anthonyturgman/openproject/scripts/upgrade.sh",
+      "description": "Upgrade wrapper now re-applies the global roles after every upgrade and after every restore, and verify_custom_files fails when the request-portal plugin, the provisioning initializer or the provisioning script are missing.",
+      "before": "no role re-apply step",
+      "after": "reapply_global_roles() step + stricter file verification",
+      "rollback_steps": ["git revert 1660061 -- scripts/upgrade.sh"]
+    },
+    {
+      "id": 5,
+      "file": "/home/anthonyturgman/openproject/scripts/health-check.sh",
+      "description": "Three new assertions (provisioning initializer present, 'LiveSolutions User' role with all three permissions, every staff account holds the role) and a browser User-Agent for the two public checks - Cloudflare's managed challenge answers 403 to the default curl UA, which made the public checks fail spuriously and would have triggered a false automatic rollback during an upgrade.",
+      "before": "public checks failed with 403 from this host; no role assertions",
+      "after": "HEALTH CHECK PASSED with all sections green",
+      "rollback_steps": ["git revert 1660061 -- scripts/health-check.sh"]
+    },
+    {
+      "id": 6,
+      "file": "/home/anthonyturgman/openproject/Dockerfile",
+      "description": "Build fails loudly when a required customization is missing from the build context, and the base image is now a build argument (BASE_IMAGE) so the upstream OpenProject version can be pinned instead of being hardcoded.",
+      "before": "FROM openproject/openproject:17-slim (hardcoded); missing customizations produced a silently broken image",
+      "after": "build guard + ARG BASE_IMAGE wired to ${TAG} in docker-compose.override.yml",
+      "rollback_steps": ["git revert 1660061 -- Dockerfile docker-compose.override.yml"]
+    },
+    {
+      "id": 7,
+      "file": "/home/anthonyturgman/openproject/.gitignore",
+      "description": "Secret backups, junk files, local bundler artefacts, state/ and __pycache__ are ignored so 'git add -A' can never commit a .env backup or a bundle directory.",
+      "before": ".env, docker-compose.override.yml, backups/",
+      "after": "plus .env.bak-*, *.bak-*, OF, PYEOF, openproject-config/bundle/, state/, __pycache__/",
+      "rollback_steps": ["git revert 1660061 -- .gitignore"]
+    },
+    {
+      "id": 8,
+      "file": "/home/anthonyturgman/openproject/docs/UPGRADE_HARDENING.md, PLAN-20261210-openproject-upgrade-17.9.11.json, docs/OPENPROJECT-18-UPGRADE-READINESS.md",
+      "description": "Operator documentation updated with the new protections, the on-demand role repair, and the analysed upgrade paths (17.9.11 executable plan, 18.0 deferred with prerequisites).",
+      "before": "no plan for the update",
+      "after": "plan + readiness analysis written",
+      "rollback_steps": ["git revert 1660061 -- docs/"]
+    }
+  ],
+  "qa_results": {
+    "status": "PASS",
+    "notes": "scripts/health-check.sh -> HEALTH CHECK PASSED (containers, DB, health endpoint, theme CSS, plugin mount, SSO initializer, premium unlock, provisioning initializer, global role + permissions, all staff accounts hold the role, hierarchy migration, pagination patch, public login page, status endpoint). Image rebuild with the new guard succeeded. scripts/provision-ls-global-role.sh is idempotent (granted=0 on the second run)."
+  },
+  "validation": {
+    "json_validated": true,
+    "secrets_unchanged": true
+  },
+  "notes": "The hardening commit (1660061) is local only: pushing to the fork remote failed because no GitHub credentials are configured (gh is not logged in). The upgrade to 17.9.11 has NOT been executed - only planned."
+}

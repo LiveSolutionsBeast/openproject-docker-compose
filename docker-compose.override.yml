@@ -110,6 +110,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        BASE_IMAGE: openproject/openproject:${TAG:-17-slim}
     hostname: projects.livesolutionsnow.com
     env_file: .env
     # 2026-10-08 incident: GoodJob scheduler threads were stuck in PG connection
@@ -189,6 +191,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        BASE_IMAGE: openproject/openproject:${TAG:-17-slim}
     env_file: .env
     # Let GoodJob drain in-flight background jobs before SIGKILL.
     stop_grace_period: 60s
@@ -220,6 +224,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        BASE_IMAGE: openproject/openproject:${TAG:-17-slim}
     env_file: .env
     # Let crond finish its current scheduled task before SIGKILL.
     stop_grace_period: 60s
@@ -247,6 +253,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        BASE_IMAGE: openproject/openproject:${TAG:-17-slim}
     env_file: .env
     deploy:
       resources:
