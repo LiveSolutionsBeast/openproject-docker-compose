@@ -113,6 +113,20 @@ memory. Neither alone is sufficient.
   `view_all_principals` and `view_user_email`.** New staff accounts cannot
   see private projects until a member is added per project — that is the
   agreed design (memberships are added as needed), not a defect.
+- **`Project` creation requires a `workspace_type` (17.x).** The column has
+  no DB default (`migration 20250731144436` sets it to `nil` after
+  backfilling `project`), and `Project` validates the enum
+  (`validate: true`). The UI is fine: the route default
+  (`config/routes.rb:427-431`) supplies `workspace_type=project` for
+  `/projects/*`, the controller builds `@new_project` from it
+  (`projects_controller.rb:208`) and `Projects::Settings::TypeForm`
+  (`app/forms/projects/settings/type_form.rb:34`) renders the matching
+  hidden `project[workspace_type]` field. But a **direct**
+  `Projects::CreateService.new(user:).call(name:, identifier:)` without
+  `workspace_type` fails with
+  `Workspace type is not set to one of the allowed values.` — any script or
+  API integration that creates projects must pass `workspace_type: 'project'`.
+  Verified 2026-12-11 on 17.9.11.
 
 ## State snapshot (deltas from previous session)
 
@@ -124,12 +138,22 @@ memory. Neither alone is sufficient.
   `@livesolutionsnow.com`).
 - `TAG` in `.env`: `17-slim` → `17.9.11-slim`.
 - Upstream `stable/17` merged and committed (`837f1c1`).
-- Branch `fix/upgrade-survival-hardening`, head `cb8535a`, **pushed to the
+- Branch `fix/upgrade-survival-hardening`, head `c940eec`, **pushed to the
   fork** (`LiveSolutionsBeast/openproject-docker-compose`).
 - Commits this session: `837f1c1` (merge upstream), `cb8535a` (safety-net
-  fixes), plus the docs/artifact commit.
+  fixes), `84269bc` (docs/artifacts), `c940eec` (self-verifying feature
+  count).
 - Watchdog recreated from `docker-compose.watchdog.yml`; it now runs the
   current script and reports "all 8 required services running".
 - `./scripts/health-check.sh` → **HEALTH CHECK PASSED** (exit 0).
+- `./scripts/feature-check.sh` → exit 0 ("Premium feature count matches: 23
+  features").
+- Final end-to-end re-verification (2026-12-11, after the stack settled):
+  all 5 staff accounts hold `LiveSolutions User` with `add_project`,
+  `view_all_principals` and `view_user_email`; the **UI** project-creation
+  path succeeds (rolled back, project count unchanged); a new
+  `@livesolutionsnow.com` account created through the **SSO code path**
+  (`save(validate: false)`) is auto-provisioned with the role, while an
+  `@example.com` account is not.
 - A GitHub token was exposed in tool output earlier in the session — rotate
   it.
