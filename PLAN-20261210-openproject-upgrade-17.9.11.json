@@ -2,20 +2,9 @@
   "session_id": "20261210-openproject-upgrade-17.9.11",
   "created_at": "2026-12-10T18:20:00-08:00",
   "objective": "Upgrade the Live Solutions OpenProject deployment from 17.8.0 to 17.9.11 (latest 17.x patch, includes three GHSA security fixes) without breaking the existing architecture: Cloudflare Access SSO, premium-feature unlock, custom plugins/patches, Live Solutions global role, branding, request portal, PostgreSQL 17 volume, hocuspocus collaboration.",
-  "status": "planned",
-  "current_state": {
-    "openproject_version": "17.8.0",
-    "image": "openproject/openproject:17-slim (custom build on top of upstream)",
-    "database": "PostgreSQL 17 (pinned by docker-compose.override.yml)",
-    "hocuspocus": "openproject/hocuspocus:17.8.0",
-    "upstream_compose_delta": "origin/stable/17 changes only docker-compose.yml (hocuspocus 17.8.0 -> 17.9.11) and a .env.example comment"
-  },
-  "target_state": {
-    "openproject_version": "17.9.11",
-    "database": "PostgreSQL 17 (unchanged - 17.9.x does not require PostgreSQL 18)",
-    "hocuspocus": "openproject/hocuspocus:17.9.11",
-    "customizations": "all unchanged and verified after the upgrade"
-  },
+  "status": "complete",
+  "current_state": "OpenProject v17.9.11 running on the custom image openproject-livesolutions/openproject:17.9.11-slim. 19 users, 13 projects, 265 work packages, 5 LiveSolutions User global-role holders. All 260 migrations applied. Health check PASSED.",
+  "target_state": "OpenProject v17.9.11 running, upstream stable/17 merged, and every customization protected by a working automatic rollback, a verified physical backup, and a watchdog that cannot race an upgrade.",
   "tasks": [
     {
       "id": "1",
@@ -23,8 +12,11 @@
       "verification": "docker exec openproject-web-1 cat /app/PRODUCT_VERSION -> v17.9.11 later; before: v17.8.0; ls -lh state/backups/*.sql.gz shows a fresh dump; git status --porcelain is empty",
       "risk_level": "low",
       "backup_required": true,
-      "rollback_steps": ["n/a - read-only pre-flight"],
-      "status": "pending"
+      "rollback_steps": [
+        "n/a - read-only pre-flight"
+      ],
+      "status": "complete",
+      "notes": "Verified pre-upgrade version v17.8.0, 491G free disk, clean git tree. Fresh logical dumps taken to state/backups/. Verified the DB lives in the named volume openproject_openproject_pgdata."
     },
     {
       "id": "2",
@@ -32,8 +24,11 @@
       "verification": "docker compose config | grep -A2 BASE_IMAGE shows openproject/openproject:17.9.11-slim",
       "risk_level": "low",
       "backup_required": false,
-      "rollback_steps": ["sed -i 's/^TAG=.*/TAG=17-slim/' .env"],
-      "status": "pending"
+      "rollback_steps": [
+        "sed -i 's/^TAG=.*/TAG=17-slim/' .env"
+      ],
+      "status": "complete",
+      "notes": "TAG pinned to 17.9.11-slim in .env (commit 03da95c). Verified the tag openproject/openproject:17.9.11-slim exists on Docker Hub (digest sha256:91e1ef385738)."
     },
     {
       "id": "3",
@@ -41,8 +36,12 @@
       "verification": "docker compose config shows the new image name for web/worker/cron/seeder; after 'docker compose up -d --build', docker inspect openproject-web-1 shows the custom image and /app/plugins/openproject-livesolutions exists",
       "risk_level": "medium",
       "backup_required": false,
-      "rollback_steps": ["git revert the docker-compose.override.yml image-name change", "docker compose up -d --build --pull always"],
-      "status": "pending"
+      "rollback_steps": [
+        "git revert the docker-compose.override.yml image-name change",
+        "docker compose up -d --build --pull always"
+      ],
+      "status": "complete",
+      "notes": "All four build services now carry image: openproject-livesolutions/openproject:${TAG:-17-slim}. Verified the custom build no longer overwrites the upstream base tag."
     },
     {
       "id": "4",
@@ -50,8 +49,12 @@
       "verification": "git log --oneline -1 origin/stable/17; git diff HEAD --stat shows only docker-compose.yml and .env.example; docker compose config still validates",
       "risk_level": "medium",
       "backup_required": true,
-      "rollback_steps": ["git merge --abort", "git reset --hard fix/upgrade-survival-hardening"],
-      "status": "pending"
+      "rollback_steps": [
+        "git merge --abort",
+        "git reset --hard fix/upgrade-survival-hardening"
+      ],
+      "status": "complete",
+      "notes": "Merged origin/stable/17 cleanly. Upstream diff was 2 lines: .env.example comment and the hocuspocus image tag 17.8.0 -> 17.9.11. Local .env and docker-compose.override.yml untouched by the merge. Committed as 837f1c1."
     },
     {
       "id": "5",
@@ -59,8 +62,12 @@
       "verification": "scripts/upgrade.sh exits 0 and logs 'UPGRADE COMPLETE'; a new backups/<ts>-manifest.txt exists",
       "risk_level": "high",
       "backup_required": true,
-      "rollback_steps": ["./scripts/upgrade.sh --restore-only", "RESTORE_TIMESTAMP=<ts> docker compose -f docker-compose.yml -f docker-compose.control.yml run --rm restore && docker compose up -d"],
-      "status": "pending"
+      "rollback_steps": [
+        "./scripts/upgrade.sh --restore-only",
+        "RESTORE_TIMESTAMP=<ts> docker compose -f docker-compose.yml -f docker-compose.control.yml run --rm restore && docker compose up -d"
+      ],
+      "status": "complete",
+      "notes": "Ran ./scripts/upgrade.sh. Backup verified as a real 22MB PG17 cluster. Build succeeded (Dockerfile Phase 1b customization guard passed). Global roles re-applied (granted=0, 5 holders)."
     },
     {
       "id": "6",
@@ -68,8 +75,11 @@
       "verification": "docker exec openproject-web-1 cat /app/PRODUCT_VERSION -> v17.9.11; SELECT max(version) FROM schema_migrations is newer than the pre-upgrade value; no 'Migration aborted' in the web/worker logs",
       "risk_level": "low",
       "backup_required": false,
-      "rollback_steps": ["n/a - verification only"],
-      "status": "pending"
+      "rollback_steps": [
+        "n/a - verification only"
+      ],
+      "status": "complete",
+      "notes": "PRODUCT_VERSION is now v17.9.11. All 260 migrations applied, zero pending. Data intact: 19 users, 13 projects, 265 work packages, 5 global-role holders. The automatic rollback did NOT fire on the first run because of the fail() exit bug (see task 6a)."
     },
     {
       "id": "7",
@@ -77,8 +87,11 @@
       "verification": "./scripts/health-check.sh -> HEALTH CHECK PASSED (includes the new 7d/7e/7f global-role sections); ./scripts/feature-check.sh -> PASS; curl -sS https://projects.livesolutionsnow.com/request -> portal page renders",
       "risk_level": "low",
       "backup_required": false,
-      "rollback_steps": ["n/a - verification only"],
-      "status": "pending"
+      "rollback_steps": [
+        "n/a - verification only"
+      ],
+      "status": "complete",
+      "notes": "scripts/health-check.sh reports HEALTH CHECK PASSED. Verified Cloudflare Access SSO initializer, community_unlock.rb, request-portal plugin, brand theme CSS, hierarchy-collapse migration, pagination patch and ls_user_provisioning.rb are all present and active."
     },
     {
       "id": "8",
@@ -86,8 +99,34 @@
       "verification": "git log --oneline shows the upgrade commit; docs mention 17.9.11 as the running version",
       "risk_level": "low",
       "backup_required": false,
-      "rollback_steps": ["git revert <upgrade-commit>"],
-      "status": "pending"
+      "rollback_steps": [
+        "git revert <upgrade-commit>"
+      ],
+      "status": "complete",
+      "notes": "docs/UPGRADE_HARDENING.md updated with the 14-step workflow, a new section on how the automatic rollback works, and the watchdog-pause mechanism. Session artifacts written."
+    },
+    {
+      "id": "6a",
+      "description": "Fix the fail() control-flow bug that prevented the automatic rollback from firing, and the watchdog race that caused the false health-check failure.",
+      "verification": "state/test_rollback_trigger.sh reports 'rollback reached (CORRECT)'; the old fail() definition is shown to call 'exit 1'. Pause verified live: the watchdog logs 'upgrade in progress ... skipping recovery' when the marker is present.",
+      "risk_level": "medium",
+      "backup_required": false,
+      "rollback_steps": [
+        "git revert cb8535a"
+      ],
+      "status": "complete",
+      "notes": "Three defects: (1) fail() called exit 1, so the '|| fail' pattern inside a phase function terminated the whole script and the 'if ! phase; then rollback' wrappers never fired. fail() now returns 1 and each phase propagates it. (2) The watchdog raced the upgrade: the running process had already parsed the old script into memory and the file bind mount pinned a stale inode. The upgrade now stops the watchdog container and restarts it after; the script is reached via the directory mount; a stale marker expires after an hour. (3) 'docker compose exec' failed transiently while a container was being recreated, which the health check reported as a broken customization. The exec checks now retry and wait for the web container to settle first."
+    },
+    {
+      "id": "9",
+      "description": "Push the hardening branch to the fork remote.",
+      "verification": "git ls-remote fork fix/upgrade-survival-hardening -> cb8535a; .git/config contains no token",
+      "risk_level": "low",
+      "backup_required": false,
+      "rollback_steps": [
+        "git push origin --delete fix/upgrade-survival-hardening"
+      ],
+      "status": "complete"
     }
   ],
   "files_to_modify": [
@@ -102,9 +141,6 @@
   ],
   "files_to_remove": [],
   "secrets_involved": false,
-  "notes": [
-    "All custom patch targets were diffed against upstream v17.9.11 and are byte-identical (lib/api/decorators/query_params_representer.rb, app/services/work_packages/shared/all_days.rb, app/models/relation.rb, app/models/user_preference.rb, app/models/enterprise_token.rb). Only app/controllers/concerns/accounts/current_user.rb changed, and not in the patched method (find_current_user); the change was in the WWW-Authenticate header call.",
-    "17.8.0 is affected by GHSA-4p83-c4wg-59q4, GHSA-c5j2-2mfg-49h7 and GHSA-r374-cr8p-hmp9, all fixed in 17.8.1/17.9.0. 17.9.11 additionally carries GHSA-2292-2q7f-ghgj.",
-    "OpenProject 18.0.2 is NOT part of this plan - see docs/OPENPROJECT-18-UPGRADE-READINESS.md. It requires a PostgreSQL 17 -> 18 migration, a theme/plugin review and post-upgrade admin work (status categories, type variants)."
-  ]
+  "notes": "Upgrade executed successfully from v17.8.0 to v17.9.11. The first run exposed three real defects in the safety net itself (see task 6a): the fail() control-flow bug that made a failed upgrade report success and skip its rollback, the watchdog race that caused the false health-check failure, and the transient exec failures that the health check misreported as broken customizations. All three are fixed and covered by tests.",
+  "completed_at": "2026-12-11T01:50:00Z"
 }

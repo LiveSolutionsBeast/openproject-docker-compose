@@ -1,0 +1,103 @@
+{
+  "session_id": "20261211-upgrade-execution-and-safety-net-fix",
+  "timestamp_iso8601": "2026-12-11T01:50:00Z",
+  "performed_by": "opencode agent",
+  "phase": "upgrade-execution",
+  "summary": "Upgraded OpenProject 17.8.0 -> 17.9.11 and fixed three defects in the upgrade safety net that made a failed upgrade report success and skip its own rollback.",
+  "changes": [
+    {
+      "id": 1,
+      "file": "/home/anthonyturgman/openproject/scripts/upgrade.sh",
+      "description": "fail() no longer calls 'exit 1'. It now logs, sets FAILED=true and returns 1. Every phase function propagates the non-zero status so the 'if ! phase; then rollback; exit 1; fi' wrappers in main() actually fire. The pre-mutation checks (verify_custom_files, docker_compose_config_ok, pre_upgrade_feature_check, capture_pre_upgrade_state) still abort the script via set -e, which is correct because nothing has been mutated yet.",
+      "before": "fail() { log \"ERROR: $*\" >&2; FAILED=true; exit 1; }",
+      "after": "fail() { log \"ERROR: $*\" >&2; FAILED=true; return 1; }",
+      "rollback_steps": ["git revert cb8535a"]
+    },
+    {
+      "id": 2,
+      "file": "/home/anthonyturgman/openproject/scripts/upgrade.sh",
+      "description": "pause_watchdog() now also STOPS the watchdog container (not just writes a marker), and resume_watchdog() restarts it. A running shell has already parsed its script into memory, so editing watchdog-loop.sh on disk never changes what an already-running watchdog executes; stopping the container removes the race unconditionally. The marker also gained a started_epoch field so the watchdog can detect a stale marker.",
+      "before": "wrote state/.upgrade-in-progress and relied on the watchdog reading it",
+      "after": "writes state/.upgrade-in-progress with started_epoch, stops the openproject-watchdog container, and restarts it on resume",
+      "rollback_steps": ["git revert cb8535a"]
+    },
+    {
+      "id": 3,
+      "file": "/home/anthonyturgman/openproject/scripts/watchdog-loop.sh",
+      "description": "Added pause_is_active() which reads the marker's started_epoch and treats a marker older than WATCHDOG_PAUSE_MAX_AGE_SECONDS (default 3600) as stale, so a SIGKILLed upgrade can never leave the watchdog refusing to recover the stack forever. An unreadable marker is treated as active and logged.",
+      "before": "checked only for the existence of the marker file",
+      "after": "checks the marker age; a stale marker is ignored and recovery resumes",
+      "rollback_steps": ["git revert cb8535a"]
+    },
+    {
+      "id": 4,
+      "file": "/home/anthonyturgman/openproject/docker-compose.watchdog.yml",
+      "description": "The watchdog script is now reached through the existing directory bind mount instead of a separate file bind mount. A file bind mount pins a single inode, so a git checkout that replaces watchdog-loop.sh left the container running the old code forever.",
+      "before": "command: [\"sh\", \"/usr/local/bin/watchdog-loop.sh\"] with a file bind mount of scripts/watchdog-loop.sh",
+      "after": "command: [\"sh\", \"/home/anthonyturgman/openproject/scripts/watchdog-loop.sh\"] with no file bind mount",
+      "rollback_steps": ["git revert cb8535a", "docker compose -p openproject-watchdog -f docker-compose.watchdog.yml up -d"]
+    },
+    {
+      "id": 5,
+      "file": "/home/anthonyturgman/openproject/scripts/health-check.sh",
+      "description": "Added web_exec() (retrying docker compose exec wrapper) and wait_for_web(). The exec-based checks now retry instead of reporting a transient container-recreation failure as a broken customization, and the check waits for the web container to settle before running.",
+      "before": "single-shot docker compose exec calls that could fail transiently during a container recreate",
+      "after": "web_exec() retries up to 10 times with a 3s delay; wait_for_web() gates the run",
+      "rollback_steps": ["git revert cb8535a"]
+    },
+    {
+      "id": 6,
+      "file": "/home/anthonyturgman/openproject/scripts/upgrade.sh",
+      "description": "A failed pre-upgrade backup now brings the stack back up and aborts, instead of leaving the whole stack down. rollback() no longer aborts midway on its first error: it records the error, still restores the image pin and restarts the stack, then reports whether it completed with errors.",
+      "before": "pre_upgrade_backup failure exited with the stack down; rollback aborted at the first failed command",
+      "after": "backup failure restarts the stack; rollback completes all steps and reports its own status",
+      "rollback_steps": ["git revert cb8535a"]
+    },
+    {
+      "id": 7,
+      "file": "/home/anthonyturgman/openproject/scripts/upgrade.sh",
+      "description": "finalize_merge() failure is now reported as a warning without rolling back a healthy stack, and the upstream merge is committed once the upgraded stack has proven healthy.",
+      "before": "finalize_merge ran bare and its failure exited the script",
+      "after": "wrapped in 'if ! finalize_merge; then log WARNING; fi'",
+      "rollback_steps": ["git revert cb8535a"]
+    },
+    {
+      "id": 8,
+      "file": "/home/anthonyturgman/openproject/.env",
+      "description": "TAG pinned from the floating '17-slim' to '17.9.11-slim'.",
+      "before": "TAG=17-slim",
+      "after": "TAG=17.9.11-slim",
+      "rollback_steps": ["sed -i 's|^TAG=.*|TAG=17-slim|' .env"]
+    },
+    {
+      "id": 9,
+      "file": "/home/anthonyturgman/openproject/docker-compose.yml",
+      "description": "Upstream stable/17 merged: the hocuspocus image tag moved from 17.8.0 to 17.9.11, and .env.example gained a host-name comment. Committed as 837f1c1.",
+      "before": "image: openproject/hocuspocus:17.8.0",
+      "after": "image: openproject/hocuspocus:17.9.11",
+      "rollback_steps": ["git revert 837f1c1"]
+    },
+    {
+      "id": 10,
+      "file": "/home/anthonyturgman/openproject/docs/UPGRADE_HARDENING.md",
+      "description": "Documented the 14-step upgrade workflow, added a new section 'How the automatic rollback works' covering the running-version rollback target, the real-cluster backup verification and the two-mechanism watchdog pause, and renumbered the following sections.",
+      "before": "9-step workflow description, no rollback-mechanics section",
+      "after": "14-step workflow description plus a rollback-mechanics section",
+      "rollback_steps": ["git checkout HEAD~1 -- docs/UPGRADE_HARDENING.md"]
+    }
+  ],
+  "qa_results": {
+    "status": "PASS",
+    "notes": "Live version is v17.9.11. scripts/health-check.sh reports HEALTH CHECK PASSED (exit 0). Data intact: 19 users, 13 projects, 265 work packages, 5 LiveSolutions User global-role holders. All 260 migrations applied, zero pending. state/test_rollback_trigger.sh proves the rollback path is now reached on a failed phase (it reported 'rollback reached (CORRECT)'); the previous fail() definition is shown to call 'exit 1', which is why rollback never fired. The watchdog pause was verified live in both directions: with the marker present the watchdog logged 'upgrade in progress ... skipping recovery', and after removing it the watchdog logged 'all 8 required services running'. The pause_is_active() staleness logic was verified under POSIX sh with 4 cases (absent, fresh, stale, unparseable). A full ./scripts/upgrade.sh --dry-run completed with exit 0 and left the stack untouched."
+  },
+  "validation": {
+    "json_validated": true,
+    "secrets_unchanged": true,
+    "upgrade_executed": true,
+    "version_before": "17.8.0",
+    "version_after": "17.9.11",
+    "git_branch": "fix/upgrade-survival-hardening",
+    "git_head": "cb8535a",
+    "pushed_to": "fork (LiveSolutionsBeast/openproject-docker-compose) refs/heads/fix/upgrade-survival-hardening"
+  }
+}

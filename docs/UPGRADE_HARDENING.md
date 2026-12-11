@@ -66,19 +66,36 @@ The wrapper executes, in order:
 2. Verifies all custom files exist (including the request-portal plugin, the
    SSO initializer, the premium-unlock initializer and the user-provisioning
    initializer/script).
-3. Takes an **offline physical backup** of PGDATA and OPDATA with a timestamped
-   manifest in `backups/`.
-4. Pulls upstream changes (`git pull origin stable/17`).
+3. Runs the pre-upgrade feature/compatibility check.
+4. Records the **running** OpenProject version and re-tags that exact image
+   under `openproject-livesolutions/openproject:<version>-slim`, so a rollback
+   can restart it without a registry pull or a rebuild.
+5. Pauses the watchdog — writes `state/.upgrade-in-progress` **and stops the
+   watchdog container** — so it cannot restart the stack mid-upgrade.
+6. Stops the stack, so the backup and any `pg_upgrade` get exclusive access
+   to PGDATA.
+7. Takes an **offline physical backup** of PGDATA and OPDATA with a timestamped
+   manifest in `backups/`, then verifies the archive really contains a
+   restorable cluster (`PG_VERSION` present, size > 1 MiB). If the backup
+   fails, the stack is brought back up and the upgrade aborts — nothing has
+   been mutated yet.
+8. Pulls upstream changes (`git merge origin/stable/17`).
    - If a merge conflict occurs, it aborts the merge and restores your local
      `docker-compose.override.yml` and `.env`.
-5. Runs the database major-version upgrade container only if the PG version
+9. Runs the database major-version upgrade container only if the PG version
    changed.
-6. Restarts the stack with `docker compose up -d --build --pull always`.
-7. Re-applies the `LiveSolutions User` global role to every staff account
-   (`./scripts/provision-ls-global-role.sh`) — idempotent, safe to repeat.
-8. Runs `./scripts/health-check.sh`. If it fails, **automatically restores the
-   backup and restarts the previous version**.
-9. Runs the premium-feature check a second time.
+10. Restarts the stack with `docker compose up -d --build --pull always`.
+11. Re-applies the `LiveSolutions User` global role to every staff account
+    (`./scripts/provision-ls-global-role.sh`) — idempotent, safe to repeat.
+12. Runs `./scripts/health-check.sh`. If it fails, **automatically restores the
+    backup and restarts the previous version**.
+13. Runs the premium-feature check a second time.
+14. Commits the upstream merge — only once the upgraded stack has proven
+    healthy. A failed commit is reported but does **not** roll back a
+    working stack.
+
+Any failure between steps 8 and 13 triggers the automatic rollback. The
+watchdog is resumed on every exit path, including an interrupted run.
 
 ### 3.3 Repairing global roles on demand
 
@@ -166,7 +183,46 @@ Before any upgrade, the feature check verifies:
 After the upgrade, the same checks run again; if any fail, the orchestrator
 rolls back to the pre-upgrade backup so the premium features stay unlocked.
 
-## 8. Important caveats
+## 8. How the automatic rollback works
+
+Three pieces have to line up for a rollback to be safe, and each one has
+failed in a way that was silent before.
+
+**The rollback target is the running version, not the pinned one.** `TAG` in
+`.env` is deliberately pinned to the *new* version before an upgrade runs, so
+reading it during a rollback would restore the old database but boot the new
+code against it. The wrapper instead reads `/app/PRODUCT_VERSION` from the
+running container and re-tags that exact image under
+`openproject-livesolutions/openproject:<version>-slim`, then restarts with
+`--no-build` — no registry pull, no rebuild, no network dependency.
+
+**The backup must be a real cluster.** `docker-compose.control.yml` mounts the
+named volume `openproject_openproject_pgdata` (the same volume the stack
+uses). An earlier version bound a host path that did not exist, so every
+"physical backup" was a 105-byte empty tarball and a rollback would have
+restored an empty database. The wrapper now verifies the archive contains a
+`PG_VERSION` file and is larger than 1 MiB before it will proceed.
+
+**The watchdog must not race the upgrade.** The watchdog recovers a downed
+stack with `docker compose up -d`, which would restart the *previous* image in
+the middle of the upgrade window. Two mechanisms guard against this:
+
+- The upgrade writes `state/.upgrade-in-progress` and **stops the watchdog
+  container** for the duration, restarting it afterwards. Stopping the
+  container matters because a running shell has already parsed its script
+  into memory — editing `watchdog-loop.sh` on disk does not change what an
+  already-running watchdog executes.
+- The watchdog reads the marker itself and skips recovery while it exists.
+  The marker carries a timestamp; if it is more than an hour old (an upgrade
+  that was killed) the watchdog treats it as stale and resumes recovery, so a
+  crashed upgrade can never leave the stack permanently unrecovered.
+
+`scripts/watchdog-loop.sh` is reached through the directory bind mount rather
+than a file bind mount. A file bind mount pins one inode, so a `git checkout`
+that replaces the file would leave the container running the old code
+forever.
+
+## 9. Important caveats
 
 - **`.env` is gitignored** and must never be committed; the upgrade wrapper
   restores it after `git pull`, but you should keep an encrypted off-host copy
@@ -187,7 +243,7 @@ rolls back to the pre-upgrade backup so the premium features stay unlocked.
   `postgresql-13` package from apt.postgresql.org, or restore a logical backup
   into a fresh PG 17 volume.
 
-## 9. Disaster-recovery checklist
+## 10. Disaster-recovery checklist
 
 1. Stop the stack: `docker compose down`
 2. Identify the backup timestamp to restore: `ls -1 backups/*-manifest.txt`
@@ -195,7 +251,7 @@ rolls back to the pre-upgrade backup so the premium features stay unlocked.
 4. Start: `docker compose up -d`
 5. Validate: `./scripts/health-check.sh`
 
-## 10. References
+## 11. References
 
 - Upstream compose repo: https://github.com/opf/openproject-docker-compose
 - OpenProject Docker upgrade docs: https://www.openproject.org/docs/installation-and-operations/installation/docker/
