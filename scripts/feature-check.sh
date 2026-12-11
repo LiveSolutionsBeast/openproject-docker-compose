@@ -106,12 +106,16 @@ done
 log "=== Feature: openproject-livesolutions plugin ==="
 
 plugin_dir="custom-plugin/openproject-livesolutions"
+# NOTE: lib/open_project/livesolutions/hooks.rb was intentionally removed — the
+# legacy OpenProject::Hook listener broke plugin boot in OpenProject 17 (see the
+# comment at the top of lib/open_project/livesolutions/engine.rb). The hook
+# replacements now live in lib/open_project/livesolutions/patches.rb.
 required_plugin_files=(
   "${plugin_dir}/openproject-livesolutions.gemspec"
   "${plugin_dir}/lib/openproject-livesolutions.rb"
   "${plugin_dir}/lib/open_project/livesolutions.rb"
   "${plugin_dir}/lib/open_project/livesolutions/engine.rb"
-  "${plugin_dir}/lib/open_project/livesolutions/hooks.rb"
+  "${plugin_dir}/lib/open_project/livesolutions/patches.rb"
   "${plugin_dir}/lib/open_project/livesolutions/patches/current_user_cloudflare_patch.rb"
 )
 for f in "${required_plugin_files[@]}"; do
@@ -178,7 +182,15 @@ log "=== Compatibility: image and database versions ==="
 
 tag="${TAG:-$(grep -E '^TAG=' .env | cut -d= -f2 | tr -d '"' || true)}"
 if [ -n "$tag" ]; then
-  ok "OpenProject image tag pinned in .env: ${tag}"
+  ok "OpenProject image tag set in .env: ${tag}"
+  # A floating tag (e.g. "17-slim", "17") resolves to whatever upstream last
+  # pushed, which makes an upgrade non-deterministic and non-reversible.
+  # Require an exact version+variant tag for upgrades.
+  if printf '%s' "$tag" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-slim)?$'; then
+    ok "Image tag is pinned to an exact version: ${tag}"
+  else
+    warn "Image tag '${tag}' is floating; pin an exact version (e.g. 17.9.11-slim) for a deterministic upgrade"
+  fi
 else
   warn "TAG not set in .env; upgrade may pull an unexpected major version"
 fi
@@ -302,4 +314,23 @@ if grep -q 'Setting.ee_hide_banners = true' openproject-config/initializers/comm
 else
   warn "Upsell banner suppression missing"
 fi
+
+# ---------------------------------------------------------------------------
+# Exit status
+# ---------------------------------------------------------------------------
+# This script is the gate for scripts/upgrade.sh (pre- and post-upgrade feature
+# checks) and for scripts/health-check.sh callers. It MUST exit non-zero when a
+# check failed, otherwise a genuine breakage is only logged and the upgrade
+# reports success anyway.
+if [ "$FAILED" -gt 0 ]; then
+  log "FEATURE CHECK FAILED: ${FAILED} issue(s) detected" >&2
+  exit 1
+fi
+
+if [ "$WARNINGS" -gt 0 ]; then
+  log "Feature check passed with ${WARNINGS} warning(s)."
+else
+  log "Feature check passed."
+fi
+exit 0
 
