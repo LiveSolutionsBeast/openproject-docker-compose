@@ -107,6 +107,10 @@ services:
         condition: service_healthy
 
   web:
+    # Custom build gets its own image name so a stray `docker compose pull`
+    # can never replace the Live Solutions image with the pristine upstream one.
+    # BASE_IMAGE pins the upstream base to the exact version in .env.
+    image: openproject-livesolutions/openproject:${TAG:-17-slim}
     build:
       context: .
       dockerfile: Dockerfile
@@ -188,6 +192,7 @@ services:
       - autoheal=true
 
   worker:
+    image: openproject-livesolutions/openproject:${TAG:-17-slim}
     build:
       context: .
       dockerfile: Dockerfile
@@ -221,6 +226,7 @@ services:
         condition: service_completed_successfully
 
   cron:
+    image: openproject-livesolutions/openproject:${TAG:-17-slim}
     build:
       context: .
       dockerfile: Dockerfile
@@ -250,6 +256,7 @@ services:
         condition: service_completed_successfully
 
   seeder:
+    image: openproject-livesolutions/openproject:${TAG:-17-slim}
     build:
       context: .
       dockerfile: Dockerfile
