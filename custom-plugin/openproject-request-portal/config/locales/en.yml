@@ -1,0 +1,6 @@
+en:
+  request_portal:
+    label: "Feature Requests"
+    submit_request: "Submit a Request"
+    my_requests: "My Feature Requests"
+    description: "Report bugs, request features, or ask questions"

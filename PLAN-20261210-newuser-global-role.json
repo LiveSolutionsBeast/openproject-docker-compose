@@ -1,0 +1,59 @@
+{
+  "session_id": "20261210-newuser-global-role",
+  "created_at": "2026-12-10T17:35:00-08:00",
+  "objective": "Give Live Solutions staff accounts a global role that permits creating projects and basic ecosystem navigation, assign it to Catherine, Caz and Julian, and auto-assign it to future @livesolutionsnow.com accounts created via Cloudflare Access SSO.",
+  "root_cause": "In OpenProject 17 the role model splits permissions into project roles and global roles. :add_project (project creation) is a GLOBAL permission (config/initializers/permissions.rb:34) and can only be granted by a global role. The only global role every user inherits is the builtin 'Standard global role' (roles.id=15), which on this instance has zero permissions, and no global role memberships exist (members rows with project_id IS NULL = 0). New accounts created by our Cloudflare Access SSO initializer are created with no roles at all, and the three users are not members of any project, so their only rights come from the builtin read-only 'Non member' role.",
+  "tasks": [
+    {
+      "id": "1",
+      "description": "Create givable global role 'LiveSolutions User' with permissions add_project, view_all_principals, view_user_email",
+      "verification": "rails runner: GlobalRole.find_by(name: 'LiveSolutions User').permissions.sort == ['add_project', 'view_all_principals', 'view_user_email']",
+      "risk_level": "medium",
+      "backup_required": true,
+      "backup_path": "state/backups/openproject-pre-globalrole-*.sql.gz",
+      "rollback_steps": [
+        "rails runner: GlobalRole.find_by(name: 'LiveSolutions User').destroy"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "2",
+      "description": "Assign the global role to Catherine (30), Caz (29), Julian (28)",
+      "verification": "rails runner: each user.allowed_globally?(:add_project) == true",
+      "risk_level": "medium",
+      "backup_required": true,
+      "rollback_steps": [
+        "rails runner: Member.global.where(user_id: [28,29,30]).destroy_all"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "3",
+      "description": "Add initializer openproject-config/initializers/ls_user_provisioning.rb that auto-assigns the global role to any new @livesolutionsnow.com user",
+      "verification": "rails runner: create temp user provisioning-check@livesolutionsnow.com, assert role assigned, destroy it",
+      "risk_level": "medium",
+      "backup_required": false,
+      "rollback_steps": [
+        "docker compose restart web (initializer file removal)"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "4",
+      "description": "Restart openproject web container to load the initializer and verify health",
+      "verification": "docker ps shows openproject-web-1 healthy; curl /health_checks/default returns 200",
+      "risk_level": "medium",
+      "backup_required": false,
+      "rollback_steps": [
+        "docker compose restart web"
+      ],
+      "status": "complete"
+    }
+  ],
+  "files_to_modify": [],
+  "files_to_create": [
+    "/home/anthonyturgman/openproject/openproject-config/initializers/ls_user_provisioning.rb"
+  ],
+  "files_to_remove": [],
+  "secrets_involved": false
+}

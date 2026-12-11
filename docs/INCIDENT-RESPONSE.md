@@ -277,25 +277,42 @@ docker logs openproject-watchdog
 Successful cycles look like:
 
 ```
-[2026-10-13T22:00:00Z] [openproject-watchdog] all 8 required services running (8/8)
-[2026-10-13T22:05:00Z] [openproject-watchdog] all 8 required services running (8/8)
+[2026-10-23T21:14:13Z] [openproject-watchdog] all 8 required services running
+```
+
+There is no `(8/8)` suffix in that message — the earlier version of this
+document showed one, and it was wrong. The required-service list is printed
+once at startup instead:
+
+```
+[2026-10-13T20:24:03Z] [openproject-watchdog] starting; interval=300s required=db cache proxy web worker cron relay hocuspocus
+[2026-10-13T20:24:03Z] [openproject-watchdog] work_dir=/home/anthonyturgman/openproject
 ```
 
 Recovery cycles look like:
 
 ```
-[2026-10-13T22:10:00Z] [openproject-watchdog] only 5/8 required services running
-[2026-10-13T22:10:00Z] [openproject-watchdog] stack not fully running; running 'docker compose up -d'
-[2026-10-13T22:10:00Z] [openproject-watchdog] compose:  Container openproject-web-1  Starting
-[2026-10-13T22:10:00Z] [openproject-watchdog] compose:  Container openproject-web-1  Started
-[2026-10-13T22:10:00Z] [openproject-watchdog] docker compose up -d succeeded
-[2026-10-13T22:15:00Z] [openproject-watchdog] all 8 required services running (8/8)
+[2026-10-14T00:36:08Z] [openproject-watchdog] missing services: proxy web worker cron
+[2026-10-14T00:36:08Z] [openproject-watchdog] starting service: proxy
+[2026-10-14T00:36:08Z] [openproject-watchdog] compose(start):  Container openproject-proxy-1 Started
+[2026-10-14T00:36:08Z] [openproject-watchdog] running 'docker compose up -d --remove-orphans' to ensure full stack
+[2026-10-14T00:36:08Z] [openproject-watchdog] compose(up):  Container openproject-web-1 Healthy
+[2026-10-14T00:36:08Z] [openproject-watchdog] recovery complete
 ```
 
-If you see `docker compose up -d failed (rc=N); will retry next cycle`:
-the watchdog's `up -d` call returned a non-zero exit. The most common
-cause is a port conflict or a stale container. The watchdog will retry
-every interval; if it never succeeds, follow §4.3.
+The two recovery phases are logged differently: `compose(start):` lines come
+from phase 1 (`docker compose start <svc>`, which brings back a container
+that exists but has Exited) and `compose(up):` lines come from phase 2
+(`docker compose up -d --remove-orphans`, which creates never-created
+containers and clears orphans). The older examples in this document used a
+`compose:` prefix for both and a `docker compose up -d succeeded` line that
+the script never emits.
+
+If you see `recovery partial (start_rc=N up_rc=N); will retry next cycle`:
+one of the two recovery phases returned a non-zero exit — `start` failed for
+one or more services, or the `up -d --remove-orphans` call failed. The most
+common causes are a port conflict or a stale container. The watchdog will
+retry every interval; if it never succeeds, follow §4.3.
 
 ---
 
@@ -332,7 +349,27 @@ top of the upstream `docker-compose.yml`). Key entries:
 | `web` | healthcheck | adds `Host:` + `X-Forwarded-Proto:` | Without these, Rails rejects the request and the healthcheck always fails. |
 | `web`/`worker`/`cron`/`proxy` | `depends_on: condition: service_healthy` | — | Don't start until dependencies are actually ready. |
 | `autoheal` | `AUTOHEAL_INTERVAL` | `60` | Don't re-check web inside its 60s start_period. |
-| `openproject-watchdog` | new service | `docker:27-cli` + `scripts/watchdog-loop.sh` | The safety net for full-stack failures. |
+| `openproject-watchdog` | new service | `docker:29-cli` + `scripts/watchdog-loop.sh` | The safety net for full-stack failures. **The image tag is load-bearing** — keep it in sync with the host Docker engine (29.9.2 as of 2026-10-23). Pinning `docker:27-cli` against a 29.x engine makes every `docker compose` call inside the watchdog fail with "container X is not running" because of an API version mismatch, and the watchdog itself gets SIGKILL'd. This is not a cosmetic pin: it is the exact configuration that disabled this watchdog once already. |
+
+### 7.1 Other stacks are supervised elsewhere
+
+This document covers the `openproject` project only. The `cad-hub`,
+`open-cad`, `freecad` and `buzz-prod` projects were stopped simultaneously on
+2026-10-08 and stayed down for two weeks; they are now supervised by a
+separate multi-project supervisor.
+
+| What | Where |
+|---|---|
+| Supervisor source | `~/ai-stack/stack-supervisor/` |
+| Supervisor container | `stack-supervisor` (compose project `stack-supervisor`) |
+| Layer-2 watchdog-of-watchdog | `stack-supervisor-ensure.{service,timer}` (user systemd) |
+| Public aggregate status | `https://status.livesolutionsnow.com/` and `/status.json` |
+| Session notes | `~/ai-stack-logs/PROGRESS-20261023-stack-supervisor.md` |
+
+The supervisor probes those projects from **inside** the tunnel network
+(`ai-stack_ai-net`), which is the only vantage point that can see them
+truthfully: `cad.livesolutionsnow.com` is behind Cloudflare Access, so an
+unauthenticated public check receives the login page and always looks healthy.
 
 ---
 

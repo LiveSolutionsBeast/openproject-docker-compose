@@ -1,0 +1,114 @@
+<%# Request status & timeline view %>
+<%= render 'open_project/request_portal/shared/portal_css' %>
+
+<div class="op-request-portal">
+  <div class="op-request-portal__header">
+    <h2 class="op-request-portal__subject"><%= @work_package.subject %></h2>
+    <div class="op-request-portal__meta">
+      <span class="op-badge op-badge--status" data-status="<%= @work_package.status.name.parameterize %>">
+        <%= @work_package.status.name %>
+      </span>
+      <span class="op-request-portal__author">
+        Submitted by <%= @work_package.author.name %>
+        on <%= l(@work_package.created_at, format: :short) rescue @work_package.created_at.to_s %>
+      </span>
+    </div>
+  </div>
+
+  <%# Approver banner: if the current user is an approver, show link to the WP in OP %>
+  <% if User.current.allowed_in_project?(:change_work_package_status, @work_package.project) %>
+    <div class="op-request-portal__approver-banner">
+      <strong>Approver actions:</strong>
+      Open this request in
+      <%= link_to "OpenProject Work Package view", "/projects/requests/work_packages/#{@work_package.id}" %>
+      to approve, reject, or deploy using the Custom Action buttons.
+    </div>
+  <% end %>
+
+  <div class="op-request-portal__body">
+    <div class="op-request-portal__section">
+      <h3>Description</h3>
+      <div class="op-request-portal__description">
+        <%= simple_format(@work_package.description) %>
+      </div>
+    </div>
+
+    <% if @work_package.custom_values.any? %>
+      <div class="op-request-portal__section">
+        <h3>Details</h3>
+        <dl class="op-request-portal__custom-fields">
+          <% @work_package.custom_values.each do |cv| %>
+            <% next if cv.value.blank? %>
+            <dt><%= cv.custom_field.name %></dt>
+            <dd><%= cv.value %></dd>
+          <% end %>
+        </dl>
+      </div>
+    <% end %>
+
+    <div class="op-request-portal__section">
+      <h3>Progress &amp; Comments</h3>
+      <% if @journals.any? %>
+        <ul class="op-request-portal__timeline">
+          <% @journals.each do |journal| %>
+            <li class="op-timeline__item">
+              <div class="op-timeline__meta">
+                <strong><%= journal.user&.name || 'System' %></strong>
+                <time><%= l(journal.created_at, format: :short) rescue journal.created_at.to_s %></time>
+              </div>
+              <% if journal.notes.present? %>
+                <div class="op-timeline__notes">
+                  <%= simple_format(journal.notes) %>
+                </div>
+              <% end %>
+              <% if journal.details.any? %>
+                <div class="op-timeline__changes">
+                  <% journal.details.each do |key, vals| %>
+                    <span class="op-change">
+                      <%= key.to_s.humanize %>: <%= vals.is_a?(Array) ? "#{vals[0]} → #{vals[1]}" : vals %>
+                    </span>
+                  <% end %>
+                </div>
+              <% end %>
+            </li>
+          <% end %>
+        </ul>
+      <% else %>
+        <p class="op-request-portal__empty">No updates yet.</p>
+      <% end %>
+    </div>
+
+    <%# Comment form — any authorized user (author or approver) can post feedback %>
+    <div class="op-request-portal__section">
+      <h3>Add a Comment</h3>
+      <%= form_with url: request_portal_comment_path(id: @work_package.id), local: true, class: "op-request-portal__comment-form" do |f| %>
+        <%= f.text_area :comment, rows: 3, class: "op-form-textarea", placeholder: "Type your feedback or question here...", required: true %>
+        <div class="op-request-portal__comment-actions">
+          <%= f.submit "Post Comment", class: "op-btn op-btn--primary" %>
+        </div>
+      <% end %>
+    </div>
+
+    <%# Interact button — approvers only — launches a live terminal session with the agent %>
+    <% if @is_approver %>
+      <div class="op-request-portal__section op-request-portal__interact-section">
+        <h3>Agent Interaction</h3>
+        <p class="op-request-portal__interact-help">
+          Launch a live terminal session to interact directly with the AI agent
+          working on this request. You can ask questions, redirect its approach,
+          or provide clarifications in real time.
+        </p>
+    <%= link_to "Open Terminal in New Tab →",
+          request_portal_interact_path(id: @wp.id),
+          class: "op-btn op-btn--secondary",
+          target: "_blank",
+          rel: "noopener" %>
+  </div>
+    <% end %>
+  </div>
+
+  <div class="op-request-portal__actions">
+    <%= link_to "Submit another request", request_portal_new_path, class: "op-btn op-btn--secondary" %>
+    <%= link_to "All my requests", request_portal_index_path, class: "op-btn op-btn--secondary" %>
+  </div>
+</div>

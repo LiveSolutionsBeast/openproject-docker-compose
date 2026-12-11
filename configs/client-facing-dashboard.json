@@ -1,0 +1,89 @@
+{
+  "layout_name": "LS Client-Facing Dashboard",
+  "grid_system": "12-column",
+  "widgets": [
+    {
+      "id": "project_status",
+      "type": "project_description",
+      "startRow": 0,
+      "endRow": 1,
+      "startColumn": 0,
+      "endColumn": 6
+    },
+    {
+      "id": "progress_bar",
+      "type": "project_progress",
+      "startRow": 0,
+      "endRow": 1,
+      "startColumn": 6,
+      "endColumn": 12
+    },
+    {
+      "id": "gantt_snippet",
+      "type": "gantt_chart",
+      "startRow": 1,
+      "endRow": 3,
+      "startColumn": 0,
+      "endColumn": 8,
+      "config": {
+        "zoom": "weeks",
+        "show_milestones": true,
+        "show_dependencies": true
+      }
+    },
+    {
+      "id": "deliverables_due",
+      "type": "query_widget",
+      "startRow": 1,
+      "endRow": 3,
+      "startColumn": 8,
+      "endColumn": 12,
+      "query_ref": "ls_deliverables_next_14_days",
+      "display_columns": [
+        "subject",
+        "finish_date",
+        "assignee",
+        "progress"
+      ]
+    },
+    {
+      "id": "team_members",
+      "type": "members",
+      "startRow": 3,
+      "endRow": 4,
+      "startColumn": 0,
+      "endColumn": 6
+    },
+    {
+      "id": "upcoming_meetings",
+      "type": "meetings",
+      "startRow": 3,
+      "endRow": 4,
+      "startColumn": 6,
+      "endColumn": 12,
+      "config": {
+        "max_items": 5,
+        "show_only_upcoming": true
+      }
+    },
+    {
+      "id": "recent_activity",
+      "type": "activity",
+      "startRow": 4,
+      "endRow": 6,
+      "startColumn": 0,
+      "endColumn": 12,
+      "config": {
+        "max_items": 10
+      }
+    }
+  ],
+  "excluded_widget_types": [
+    "cost_report_summary",
+    "time_tracking_summary"
+  ],
+  "hidden_modules": [
+    "time_and_costs",
+    "budgets"
+  ]
+}

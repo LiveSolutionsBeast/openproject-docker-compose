@@ -1,0 +1,104 @@
+{
+  "layout_name": "LS Standard Project Homepage",
+  "grid_system": "12-column",
+  "widgets": [
+    {
+      "id": "project_status",
+      "type": "project_description",
+      "grid_area": "top-left",
+      "startRow": 0,
+      "endRow": 1,
+      "startColumn": 0,
+      "endColumn": 6
+    },
+    {
+      "id": "progress_bar",
+      "type": "project_progress",
+      "grid_area": "top-right",
+      "startRow": 0,
+      "endRow": 1,
+      "startColumn": 6,
+      "endColumn": 12
+    },
+    {
+      "id": "gantt_snippet",
+      "type": "gantt_chart",
+      "grid_area": "middle-left",
+      "startRow": 1,
+      "endRow": 3,
+      "startColumn": 0,
+      "endColumn": 8,
+      "config": {
+        "zoom": "weeks",
+        "show_milestones": true,
+        "show_dependencies": true
+      }
+    },
+    {
+      "id": "open_risks",
+      "type": "query_widget",
+      "grid_area": "middle-right",
+      "startRow": 1,
+      "endRow": 3,
+      "startColumn": 8,
+      "endColumn": 12,
+      "query_ref": "ls_open_risks",
+      "display_columns": [
+        "subject",
+        "status",
+        "assignee",
+        "priority"
+      ]
+    },
+    {
+      "id": "deliverables_due",
+      "type": "query_widget",
+      "grid_area": "bottom-left",
+      "startRow": 3,
+      "endRow": 5,
+      "startColumn": 0,
+      "endColumn": 6,
+      "query_ref": "ls_deliverables_next_14_days",
+      "display_columns": [
+        "subject",
+        "finish_date",
+        "assignee",
+        "progress"
+      ]
+    },
+    {
+      "id": "recent_activity",
+      "type": "activity",
+      "grid_area": "bottom-right",
+      "startRow": 3,
+      "endRow": 5,
+      "startColumn": 6,
+      "endColumn": 12,
+      "config": {
+        "max_items": 10
+      }
+    },
+    {
+      "id": "team_members",
+      "type": "members",
+      "grid_area": "sidebar-top",
+      "startRow": 5,
+      "endRow": 6,
+      "startColumn": 0,
+      "endColumn": 4
+    },
+    {
+      "id": "upcoming_meetings",
+      "type": "meetings",
+      "grid_area": "sidebar-bottom",
+      "startRow": 5,
+      "endRow": 7,
+      "startColumn": 4,
+      "endColumn": 12,
+      "config": {
+        "max_items": 5,
+        "show_only_upcoming": true
+      }
+    }
+  ]
+}

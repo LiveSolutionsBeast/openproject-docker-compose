@@ -1,0 +1,429 @@
+<style>
+/* Request Portal — simplified submission form and status views
+   Colors are explicit (not CSS vars) to ensure readability in dark mode.
+   Yellow (#e7f452) used for labels/section headers per design request. */
+
+.op-request-portal {
+  max-width: 800px;
+  margin: 2rem auto;
+  padding: 0 1rem;
+  font-family: inherit;
+  color: #f0f0f0;
+}
+
+/* ---- Header ---- */
+.op-request-portal__header h1 {
+  font-size: 2rem;
+  font-weight: 700;
+  margin-bottom: 0.25rem;
+   color: #e7f452;  /* brand yellow (--ls-action) for main title */
+  letter-spacing: 0.01em;
+}
+
+.op-request-portal__subtitle {
+  color: #b0b0b0;
+  font-size: 0.95rem;
+  margin-bottom: 1.5rem;
+}
+
+/* ---- Instructions box ---- */
+.op-request-portal__instructions {
+  background: rgba(231, 244, 82, 0.08);
+  border: 1px solid rgba(231, 244, 82, 0.3);
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+  margin-bottom: 2rem;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: #e0e0e0;
+}
+
+.op-request-portal__instructions h4 {
+  margin: 0 0 0.5rem 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #e7f452;
+}
+
+.op-request-portal__instructions ul {
+  margin: 0.25rem 0 0 0;
+  padding-left: 1.25rem;
+}
+
+.op-request-portal__instructions li {
+  margin-bottom: 0.2rem;
+}
+
+.op-request-portal__instructions a {
+  color: #64b5f6;
+  text-decoration: none;
+}
+
+.op-request-portal__instructions a:hover {
+  text-decoration: underline;
+}
+
+/* ---- Approver banner ---- */
+.op-request-portal__approver-banner {
+  background: rgba(100, 181, 246, 0.1);
+  border: 1px solid rgba(100, 181, 246, 0.3);
+  border-radius: 8px;
+  padding: 0.75rem 1.25rem;
+  margin-bottom: 1.5rem;
+  font-size: 0.875rem;
+  color: #e0e0e0;
+}
+
+.op-request-portal__approver-banner a {
+  color: #64b5f6;
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.op-request-portal__approver-banner a:hover {
+  text-decoration: underline;
+}
+
+/* ---- Subject line (show page) ---- */
+.op-request-portal__subject {
+  font-size: 1.3rem;
+  font-weight: 500;
+  margin-top: 0.25rem;
+  color: #f0f0f0;
+}
+
+.op-request-portal__meta {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin-top: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.op-request-portal__author {
+  color: #b0b0b0;
+  font-size: 0.875rem;
+}
+
+/* ---- Form ---- */
+.op-request-portal__form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.op-form-row {
+  display: flex;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+}
+
+.op-form-row .op-form-group {
+  flex: 1;
+  min-width: 200px;
+}
+
+.op-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.op-form-label {
+  font-weight: 600;
+  font-size: 0.875rem;
+  color: #e7f452;  /* yellow labels for readability on dark */
+}
+
+.op-form-input,
+.op-form-select,
+.op-form-textarea {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #555;
+  border-radius: 4px;
+  font-size: 0.9375rem;
+  background: #2a2a2a;
+  color: #f0f0f0;
+}
+
+.op-form-input::placeholder,
+.op-form-textarea::placeholder {
+  color: #888;
+}
+
+.op-form-select {
+  appearance: none;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23ffd54f' d='M6 8L0 0h12z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  padding-right: 2rem;
+}
+
+.op-form-textarea {
+  resize: vertical;
+  font-family: inherit;
+}
+
+.op-form-input:focus,
+.op-form-select:focus,
+.op-form-textarea:focus {
+  outline: 2px solid #e7f452;
+  outline-offset: -1px;
+  border-color: #e7f452;
+}
+
+.op-form-actions {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+/* ---- Buttons ---- */
+.op-btn {
+  display: inline-block;
+  padding: 0.5rem 1.25rem;
+  border-radius: 4px;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.op-btn--primary {
+  background: #3072be;
+  color: #ffffff;
+  border-color: #3072be;
+}
+
+.op-btn--primary:hover {
+  background: #2558a0;
+  color: #ffffff;
+}
+
+.op-btn--secondary {
+  background: transparent;
+  color: #f0f0f0;
+  border-color: #555;
+}
+
+.op-btn--secondary:hover {
+  background: #333;
+  color: #f0f0f0;
+}
+
+/* ---- Status badges (kept light bg + readable text) ---- */
+.op-badge {
+  display: inline-block;
+  padding: 0.25rem 0.625rem;
+  border-radius: 12px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.op-badge--status[data-status="requested"]          { background: #1a3a5c; color: #64b5f6; }
+.op-badge--status[data-status="pending-approval"]   { background: #4a3a00; color: #e7f452; }
+.op-badge--status[data-status="approved"]           { background: #1b4a1b; color: #81c784; }
+.op-badge--status[data-status="in-progress-(ai)"]   { background: #3a1b5c; color: #ba68c8; }
+.op-badge--status[data-status="in-qa"]              { background: #004a4a; color: #4dd0e1; }
+.op-badge--status[data-status="ready-to-launch"]    { background: #4a1b3a; color: #ce93d8; }
+.op-badge--status[data-status="deployed"]           { background: #1b5e20; color: #a5d6a7; }
+.op-badge--status[data-status="rejected"]           { background: #5c1a1a; color: #ef9a9a; }
+
+/* ---- Timeline ---- */
+.op-request-portal__timeline {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.op-timeline__item {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid #333;
+}
+
+.op-timeline__item:last-child {
+  border-bottom: none;
+}
+
+.op-timeline__meta {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 0.25rem;
+}
+
+.op-timeline__meta strong {
+  color: #f0f0f0;
+}
+
+.op-timeline__meta time {
+  color: #999;
+  font-size: 0.8125rem;
+}
+
+.op-timeline__notes {
+  margin: 0.25rem 0;
+  white-space: pre-wrap;
+  font-size: 0.875rem;
+  color: #e0e0e0;
+}
+
+.op-timeline__changes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.op-change {
+  font-size: 0.75rem;
+  color: #b0b0b0;
+  background: #2a2a2a;
+  padding: 0.125rem 0.5rem;
+  border-radius: 3px;
+}
+
+/* ---- Sections ---- */
+.op-request-portal__section {
+  margin-top: 1.5rem;
+}
+
+.op-request-portal__section h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid #333;
+  color: #e7f452;  /* yellow section headers */
+}
+
+.op-request-portal__description {
+  white-space: pre-wrap;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: #e0e0e0;
+}
+
+/* ---- Custom fields ---- */
+.op-request-portal__custom-fields {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.op-request-portal__custom-fields dt {
+  font-weight: 600;
+  font-size: 0.875rem;
+  color: #b0b0b0;
+}
+
+.op-request-portal__custom-fields dd {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: #f0f0f0;
+}
+
+/* ---- Table ---- */
+.op-request-portal__table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 1rem;
+}
+
+.op-request-portal__table th,
+.op-request-portal__table td {
+  text-align: left;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid #333;
+}
+
+.op-request-portal__table th {
+  font-weight: 600;
+  font-size: 0.8125rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #e7f452;  /* yellow table headers */
+}
+
+.op-request-portal__table td {
+  font-size: 0.9375rem;
+  color: #e0e0e0;
+}
+
+.op-request-portal__table a {
+  color: #64b5f6;
+  text-decoration: none;
+}
+
+.op-request-portal__table a:hover {
+  text-decoration: underline;
+}
+
+/* ---- Empty state ---- */
+.op-request-portal__empty {
+  color: #999;
+  font-style: italic;
+  padding: 2rem 0;
+}
+
+/* ---- Error ---- */
+.op-request-portal__error {
+  background: #5c1a1a;
+  border: 1px solid #c62828;
+  border-radius: 4px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1.5rem;
+  font-size: 0.875rem;
+  color: #ef9a9a;
+}
+
+.op-request-portal__error ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+}
+
+/* ---- Actions ---- */
+.op-request-portal__actions {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+.op-request-portal__pagination {
+  margin-top: 1.5rem;
+  text-align: center;
+  color: #f0f0f0;
+}
+
+.op-request-portal__pagination a {
+  color: #64b5f6;
+}
+
+/* ---- Comment form ---- */
+.op-request-portal__comment-form {
+  margin-top: 0.5rem;
+}
+
+.op-request-portal__comment-actions {
+  margin-top: 0.5rem;
+  text-align: right;
+}
+
+/* ---- Interact section (approvers only) ---- */
+.op-request-portal__interact-section {
+  border: 1px solid #3072be;
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+  background: #1a2333;
+}
+
+.op-request-portal__interact-help {
+  color: #e0e0e0;
+  font-size: 0.9rem;
+  margin-bottom: 0.75rem;
+}
+</style>

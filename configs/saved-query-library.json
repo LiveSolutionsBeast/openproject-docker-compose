@@ -1,0 +1,185 @@
+{
+  "queries": [
+    {
+      "ref_id": "ls_open_risks",
+      "name": "Open Risks",
+      "filters": {
+        "type_id": "Risk",
+        "status": [
+          "Open",
+          "Mitigating"
+        ]
+      },
+      "sort_by": [
+        "priority:desc",
+        "created_at:asc"
+      ],
+      "group_by": "priority",
+      "display_columns": [
+        "subject",
+        "status",
+        "assignee",
+        "priority",
+        "updated_at"
+      ]
+    },
+    {
+      "ref_id": "ls_deliverables_next_14_days",
+      "name": "Deliverables Due (Next 14 Days)",
+      "filters": {
+        "type_id": "Deliverable",
+        "finish_date": {
+          "operator": "<t+14d",
+          "value": null
+        },
+        "status": [
+          "!Closed"
+        ]
+      },
+      "sort_by": [
+        "finish_date:asc"
+      ],
+      "display_columns": [
+        "subject",
+        "finish_date",
+        "assignee",
+        "progress"
+      ]
+    },
+    {
+      "ref_id": "ls_open_change_requests",
+      "name": "Open Change Requests",
+      "filters": {
+        "type_id": "Change Request",
+        "status": [
+          "!Closed",
+          "!Rejected"
+        ]
+      },
+      "sort_by": [
+        "created_at:desc"
+      ],
+      "display_columns": [
+        "subject",
+        "status",
+        "assignee",
+        "created_at"
+      ]
+    },
+    {
+      "ref_id": "ls_tasks_behind_schedule",
+      "name": "Tasks Behind Schedule",
+      "filters": {
+        "type_id": "Task",
+        "finish_date": {
+          "operator": "<t",
+          "value": null
+        },
+        "status": [
+          "!Closed",
+          "!Rejected"
+        ]
+      },
+      "sort_by": [
+        "finish_date:asc"
+      ],
+      "display_columns": [
+        "subject",
+        "finish_date",
+        "assignee",
+        "progress",
+        "project"
+      ]
+    },
+    {
+      "ref_id": "ls_client_action_items",
+      "name": "Client Action Items",
+      "filters": {
+        "assignee": {
+          "operator": "=",
+          "value": "${CLIENT_ROLE_USERS}"
+        },
+        "status": [
+          "!Closed"
+        ]
+      },
+      "sort_by": [
+        "finish_date:asc"
+      ],
+      "display_columns": [
+        "subject",
+        "finish_date",
+        "assignee",
+        "status"
+      ]
+    },
+    {
+      "ref_id": "ls_high_priority_items",
+      "name": "High Priority Items",
+      "filters": {
+        "priority": [
+          "High",
+          "Immediate"
+        ],
+        "status": [
+          "!Closed"
+        ]
+      },
+      "sort_by": [
+        "priority:desc",
+        "finish_date:asc"
+      ],
+      "group_by": "type",
+      "display_columns": [
+        "subject",
+        "type",
+        "status",
+        "assignee",
+        "finish_date"
+      ]
+    },
+    {
+      "ref_id": "ls_milestones_upcoming",
+      "name": "Upcoming Milestones",
+      "filters": {
+        "type_id": "Milestone",
+        "finish_date": {
+          "operator": ">=t",
+          "value": null
+        },
+        "status": [
+          "!Closed"
+        ]
+      },
+      "sort_by": [
+        "finish_date:asc"
+      ],
+      "display_columns": [
+        "subject",
+        "finish_date",
+        "assignee"
+      ]
+    },
+    {
+      "ref_id": "ls_budget_burn",
+      "name": "Budget Burn Rate",
+      "filters": {
+        "type_id": [
+          "Phase",
+          "Task"
+        ],
+        "status": [
+          "!Closed"
+        ]
+      },
+      "group_by": "parent",
+      "display_columns": [
+        "subject",
+        "estimated_hours",
+        "spent_hours",
+        "progress"
+      ],
+      "show_cost_columns": true
+    }
+  ]
+}

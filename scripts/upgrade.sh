@@ -139,8 +139,11 @@ verify_custom_files() {
   local files=(
     "custom-plugin/openproject-livesolutions/app/assets/stylesheets/livesolutions/theme.css"
     "custom-plugin/openproject-livesolutions/openproject-livesolutions.gemspec"
+    "custom-plugin/openproject-request-portal/openproject-request-portal.gemspec"
     "openproject-config/initializers/cloudflare_access_auth.rb"
     "openproject-config/initializers/community_unlock.rb"
+    "openproject-config/initializers/ls_user_provisioning.rb"
+    "scripts/provision-ls-global-role.sh"
     "proxy/Caddyfile"
     "smtp-relay/relay.py"
   )
@@ -184,6 +187,16 @@ post_upgrade_health() {
   ./scripts/health-check.sh || fail "Post-upgrade health checks failed"
 }
 
+reapply_global_roles() {
+  if [ "$DRY_RUN" = true ]; then
+    log "[DRY-RUN] Would re-apply the 'LiveSolutions User' global role to staff accounts."
+    return 0
+  fi
+
+  log "=== RE-APPLY GLOBAL ROLES (staff accounts) ==="
+  ./scripts/provision-ls-global-role.sh || fail "Global role provisioning failed"
+}
+
 rollback() {
   log "=== ROLLBACK ==="
   if [ -z "$BACKUP_TIMESTAMP" ]; then
@@ -204,6 +217,7 @@ if [ "$RESTORE_ONLY" = true ]; then
   ${CONTROL_COMPOSE} down || true
   ${CONTROL_COMPOSE} run --rm restore || fail "Restore failed"
   ${COMPOSE_BASE} up -d || fail "Restart after restore failed"
+  ./scripts/provision-ls-global-role.sh || fail "Global role provisioning failed"
   ./scripts/health-check.sh
   exit 0
 fi
@@ -226,6 +240,11 @@ if ! run_upgrade; then
 fi
 
 if ! restart_stack; then
+  rollback
+  exit 1
+fi
+
+if ! reapply_global_roles; then
   rollback
   exit 1
 fi

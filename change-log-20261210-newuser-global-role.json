@@ -1,0 +1,48 @@
+{
+  "session_id": "20261210-newuser-global-role",
+  "timestamp_iso8601": "2026-12-10T17:31:00-08:00",
+  "performed_by": "opencode (minimax-m3.1-flash)",
+  "phase": "newuser-global-role",
+  "summary": "Created the givable global role 'LiveSolutions User' (add_project, view_all_principals, view_user_email), assigned it to Catherine, Caz and Julian, and added an initializer that auto-assigns it to any future @livesolutionsnow.com account.",
+  "changes": [
+    {
+      "id": 1,
+      "file": "database (roles / role_permissions / members)",
+      "description": "Created GlobalRole 'LiveSolutions User' (roles.id=16) with permissions add_project, view_all_principals, view_user_email; created global memberships (members rows 87, 88, 89 with project_id NULL) for users 30 (Catherine), 29 (Caz), 28 (Julian). Builtin 'Standard global role' (roles.id=15) left untouched with zero permissions.",
+      "before": "roles.id=16 did not exist; members had 0 rows with project_id IS NULL",
+      "after": "roles.id=16 GlobalRole 'LiveSolutions User' with 3 permissions; 3 global memberships",
+      "rollback_steps": [
+        "rails runner: Member.global.where(user_id: [28,29,30]).destroy_all",
+        "rails runner: GlobalRole.find(16).destroy"
+      ]
+    },
+    {
+      "id": 2,
+      "file": "/home/anthonyturgman/openproject/openproject-config/initializers/ls_user_provisioning.rb",
+      "description": "New initializer (mounted read-only at /app/config/initializers/custom/ls_user_provisioning.rb) that creates the 'LiveSolutions User' global role on demand and assigns it via an after_create callback on User for accounts whose mail ends in @livesolutionsnow.com. Covers Cloudflare Access SSO auto-provisioning, admin-created users and self-registration.",
+      "before": "file did not exist; new accounts were created with no roles at all",
+      "after": "file exists; new @livesolutionsnow.com accounts receive the global role at creation",
+      "rollback_steps": [
+        "rm openproject-config/initializers/ls_user_provisioning.rb",
+        "docker compose restart web"
+      ]
+    },
+    {
+      "id": 3,
+      "file": "container openproject-web-1",
+      "description": "Restarted the web container so the new initializer is loaded. No image rebuild, no config file changes.",
+      "before": "web container running since 2 weeks",
+      "after": "web container restarted, health status healthy, /health_checks/default returns 200",
+      "rollback_steps": ["docker compose restart web"]
+    }
+  ],
+  "qa_results": {
+    "status": "PASS",
+    "notes": "rails runner: allowed_globally?(:add_project)==true for catherine/caz/julian; view_all_principals==true; visible users 2 -> 20. Auto-provision test: provisioning-check@livesolutionsnow.com received the role on create, provisioning-check@example.com did not; both test users deleted. End-to-end: Projects::CreateService for Caz returned success (rolled back, projects_left=0). Post-restart: container healthy, internal health_checks/default 200."
+  },
+  "validation": {
+    "json_validated": true,
+    "secrets_unchanged": true,
+    "backup": "state/backups/openproject-pre-globalrole-20261210-162739.sql.gz (1.3M pg_dump, taken before any change)"
+  }
+}

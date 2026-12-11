@@ -1,0 +1,139 @@
+{
+  "layout_name": "LS Internal Project Dashboard",
+  "extends": "standard-project-homepage",
+  "grid_system": "12-column",
+  "widgets": [
+    {
+      "id": "project_status",
+      "type": "project_description",
+      "startRow": 0,
+      "endRow": 1,
+      "startColumn": 0,
+      "endColumn": 6
+    },
+    {
+      "id": "progress_bar",
+      "type": "project_progress",
+      "startRow": 0,
+      "endRow": 1,
+      "startColumn": 6,
+      "endColumn": 12
+    },
+    {
+      "id": "budget_burn",
+      "type": "cost_report_summary",
+      "grid_area": "internal-only-top",
+      "startRow": 1,
+      "endRow": 2,
+      "startColumn": 0,
+      "endColumn": 6,
+      "config": {
+        "show_budget_vs_actual": true,
+        "show_burn_rate_percentage": true
+      }
+    },
+    {
+      "id": "time_tracking_summary",
+      "type": "time_tracking_summary",
+      "grid_area": "internal-only-sidebar",
+      "startRow": 1,
+      "endRow": 3,
+      "startColumn": 6,
+      "endColumn": 12,
+      "config": {
+        "group_by": "team_member",
+        "period": "current_week"
+      }
+    },
+    {
+      "id": "gantt_snippet",
+      "type": "gantt_chart",
+      "startRow": 2,
+      "endRow": 4,
+      "startColumn": 0,
+      "endColumn": 8,
+      "config": {
+        "zoom": "weeks",
+        "show_milestones": true,
+        "show_dependencies": true
+      }
+    },
+    {
+      "id": "open_risks",
+      "type": "query_widget",
+      "startRow": 2,
+      "endRow": 4,
+      "startColumn": 8,
+      "endColumn": 12,
+      "query_ref": "ls_open_risks",
+      "display_columns": [
+        "subject",
+        "status",
+        "assignee",
+        "priority"
+      ]
+    },
+    {
+      "id": "change_requests",
+      "type": "query_widget",
+      "grid_area": "internal-only-bottom",
+      "startRow": 4,
+      "endRow": 6,
+      "startColumn": 0,
+      "endColumn": 6,
+      "query_ref": "ls_open_change_requests",
+      "display_columns": [
+        "subject",
+        "status",
+        "originator",
+        "cost_impact"
+      ]
+    },
+    {
+      "id": "deliverables_due",
+      "type": "query_widget",
+      "startRow": 4,
+      "endRow": 6,
+      "startColumn": 6,
+      "endColumn": 12,
+      "query_ref": "ls_deliverables_next_14_days",
+      "display_columns": [
+        "subject",
+        "finish_date",
+        "assignee",
+        "progress"
+      ]
+    },
+    {
+      "id": "team_members",
+      "type": "members",
+      "startRow": 6,
+      "endRow": 7,
+      "startColumn": 0,
+      "endColumn": 4
+    },
+    {
+      "id": "upcoming_meetings",
+      "type": "meetings",
+      "startRow": 6,
+      "endRow": 8,
+      "startColumn": 4,
+      "endColumn": 12,
+      "config": {
+        "max_items": 5,
+        "show_only_upcoming": true
+      }
+    },
+    {
+      "id": "recent_activity",
+      "type": "activity",
+      "startRow": 7,
+      "endRow": 9,
+      "startColumn": 0,
+      "endColumn": 12,
+      "config": {
+        "max_items": 10
+      }
+    }
+  ]
+}

@@ -1,4 +1,29 @@
 .env
 
 docker-compose.override.yml
+
 backups/
+
+# Local secret/scratch copies — never commit these
+.env.bak-*
+*.bak-*
+OF
+PYEOF
+v2-regression-test.txt
+
+# Local bundler artefacts
+openproject-config/bundle/
+openproject-config/Gemfile.local
+openproject-config/Gemfile.lock
+openproject-config/Gemfile.lock.bak
+openproject-config/Gemfile.lock.orig
+
+# Runtime state: DB dumps and one-off verification scripts
+state/
+
+# Local tooling
+.opencode/
+
+# Python bytecode
+__pycache__/
+*.pyc

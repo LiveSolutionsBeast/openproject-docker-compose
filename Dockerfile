@@ -6,6 +6,17 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
 
+# --- Phase 1b: Fail loudly if a required customisation is missing ---
+# A partial clone or an accidental `git clean` would otherwise produce a
+# container without SSO, premium unlock or user provisioning.
+RUN test -f custom-plugin/openproject-livesolutions/openproject-livesolutions.gemspec \
+    && test -f custom-plugin/openproject-request-portal/openproject-request-portal.gemspec \
+    && test -f openproject-config/initializers/cloudflare_access_auth.rb \
+    && test -f openproject-config/initializers/community_unlock.rb \
+    && test -f openproject-config/initializers/ls_user_provisioning.rb \
+    && test -f proxy/Caddyfile \
+    && test -f smtp-relay/relay.py
+
 # --- Phase 2: Copy custom plugins into the plugins directory ---
 COPY --chown=app:app custom-plugin/openproject-livesolutions  /app/plugins/openproject-livesolutions
 COPY --chown=app:app custom-plugin/openproject-request-portal /app/plugins/openproject-request-portal

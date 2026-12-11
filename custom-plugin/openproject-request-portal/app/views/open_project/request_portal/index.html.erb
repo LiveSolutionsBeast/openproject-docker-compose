@@ -1,0 +1,60 @@
+<%# Request list — user's own requests %>
+<%= render 'open_project/request_portal/shared/portal_css' %>
+
+<div class="op-request-portal">
+  <div class="op-request-portal__header">
+    <%= link_to "Submit a new request", request_portal_new_path, class: "op-btn op-btn--primary" %>
+  </div>
+
+  <% if @work_packages.any? %>
+    <table class="op-request-portal__table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Title</th>
+          <th>Status</th>
+          <% if @is_approver %>
+            <th>Submitted by</th>
+            <th>Actions</th>
+          <% end %>
+          <th>Submitted</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% @work_packages.each do |wp| %>
+          <tr>
+            <td><%= link_to wp.id, request_portal_show_path(id: wp.id) %></td>
+            <td><%= link_to wp.subject, request_portal_show_path(id: wp.id) %></td>
+            <td>
+              <span class="op-badge op-badge--status" data-status="<%= wp.status.name.parameterize %>">
+                <%= wp.status.name %>
+              </span>
+            </td>
+            <% if @is_approver %>
+              <td><%= wp.author.name %></td>
+              <td>
+                <%= link_to "Open Terminal →",
+                      request_portal_interact_path(id: wp.id),
+                      class: "op-btn op-btn--secondary",
+                      target: "_blank",
+                      rel: "noopener",
+                      data: { terminal_link: true } %>
+              </td>
+            <% end %>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+
+    <% if @work_packages.respond_to?(:total_pages) && @work_packages.total_pages > 1 %>
+      <div class="op-request-portal__pagination">
+        <%= paginate @work_packages %>
+      </div>
+    <% end %>
+  <% else %>
+    <p class="op-request-portal__empty">
+      <%= @is_approver ? 'No requests have been submitted yet.' : 'You haven\'t submitted any requests yet.' %>
+    </p>
+  <% end %>
+</div>
+

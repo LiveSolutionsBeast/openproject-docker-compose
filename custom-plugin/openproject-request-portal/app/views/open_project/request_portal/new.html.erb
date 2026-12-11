@@ -1,0 +1,105 @@
+<%# Request submission form — simplified portal UI %>
+<%= render 'open_project/request_portal/shared/portal_css' %>
+
+<div class="op-request-portal">
+  <div class="op-request-portal__instructions">
+    <h4>How this works</h4>
+    <ul>
+      <li>Fill out the form below with as much detail as possible.</li>
+      <li>An approver will review your request and either approve or reject it.</li>
+      <li>Once approved, an AI agent will automatically implement, test, and QA the change.</li>
+      <li>After QA passes, an approver reviews the result and clicks <strong>Deploy</strong> to launch it.</li>
+      <li>You can track the status of your request any time at
+        <%= link_to "My Requests", request_portal_index_path %>.</li>
+    </ul>
+  </div>
+
+  <% if flash[:error] %>
+    <div class="op-request-portal__error">
+      <strong>Error:</strong> <%= flash[:error] %>
+    </div>
+  <% end %>
+  <% if @errors&.any? %>
+    <div class="op-request-portal__error">
+      <ul>
+        <% @errors.full_messages.each do |msg| %>
+          <li><%= msg %></li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
+
+  <%= form_with url: request_portal_create_path, method: :post, local: true, class: "op-request-portal__form" do |f| %>
+    <div class="op-form-group">
+      <%= f.label :subject, "Title", class: "op-form-label" %>
+      <%= f.text_field :subject, required: true, class: "op-form-input",
+          placeholder: "Brief summary of your request",
+          value: params[:subject] %>
+    </div>
+
+    <div class="op-form-row">
+      <div class="op-form-group">
+        <%= f.label :request_category, "Category", class: "op-form-label" %>
+        <%= f.select :request_category,
+            options_for_select([["Bug", "Bug"], ["Feature", "Feature"],
+                                ["Question", "Question"], ["Other", "Other"]],
+                               params[:request_category]),
+            { include_blank: "Select..." },
+            required: true, class: "op-form-select" %>
+      </div>
+
+      <div class="op-form-group">
+        <%= f.label :urgency, "Urgency", class: "op-form-label" %>
+        <%= f.select :urgency,
+            options_for_select([["Low", "Low"], ["Normal", "Normal"],
+                                ["High", "High"], ["Urgent", "Urgent"]],
+                               params[:urgency]),
+            { include_blank: "Select..." },
+            required: true, class: "op-form-select" %>
+      </div>
+    </div>
+
+    <div class="op-form-group">
+      <%= f.label :description, "Description", class: "op-form-label" %>
+      <%= f.text_area :description, rows: 5, required: true, class: "op-form-textarea",
+          placeholder: "Describe your request in detail...",
+          value: params[:description] %>
+    </div>
+
+    <div class="op-form-group" id="repro-section" style="display:none;">
+      <%= f.label :steps_to_reproduce, "Steps to Reproduce", class: "op-form-label" %>
+      <%= f.text_area :steps_to_reproduce, rows: 5, class: "op-form-textarea",
+          placeholder: "1. Go to...\n2. Click...\n3. Observe...",
+          value: params[:steps_to_reproduce] %>
+    </div>
+
+    <div class="op-form-group" id="expected-section" style="display:none;">
+      <%= f.label :expected_behavior, "Expected Behavior", class: "op-form-label" %>
+      <%= f.text_area :expected_behavior, rows: 3, class: "op-form-textarea",
+          placeholder: "What should have happened instead?",
+          value: params[:expected_behavior] %>
+    </div>
+
+    <div class="op-form-actions">
+      <%= f.submit "Submit Request", class: "op-btn op-btn--primary" %>
+      <%= link_to "Cancel", "/", class: "op-btn op-btn--secondary" %>
+    </div>
+  <% end %>
+</div>
+
+<script>
+  // Show/hide bug-specific fields based on category selection
+  (function() {
+    var categorySelect = document.querySelector('select[name="request_category"]');
+    if (!categorySelect) return;
+
+    function toggleFields() {
+      var isBug = categorySelect.value === 'Bug';
+      document.getElementById('repro-section').style.display = isBug ? '' : 'none';
+      document.getElementById('expected-section').style.display = isBug ? '' : 'none';
+    }
+
+    categorySelect.addEventListener('change', toggleFields);
+    toggleFields();
+  })();
+</script>

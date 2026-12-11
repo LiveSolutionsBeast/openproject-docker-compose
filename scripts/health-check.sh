@@ -158,6 +158,58 @@ fi
 
 
 # ---------------------------------------------------------------------------
+# 7d. Live Solutions user provisioning initializer present
+# ---------------------------------------------------------------------------
+log "Checking Live Solutions user provisioning initializer..."
+if docker compose exec -T web test -f /app/config/initializers/custom/ls_user_provisioning.rb; then
+  log "OK: ls_user_provisioning.rb initializer present"
+else
+  fail "ls_user_provisioning.rb initializer missing (new staff accounts get no global role)"
+fi
+
+# ---------------------------------------------------------------------------
+# 7e. 'LiveSolutions User' global role exists with expected permissions
+# ---------------------------------------------------------------------------
+log "Checking 'LiveSolutions User' global role..."
+role_perm_count="$(docker compose exec -T db psql -U postgres -d openproject -At -c "
+  SELECT COUNT(*) FROM roles r
+  JOIN role_permissions rp ON rp.role_id = r.id
+  WHERE r.name = 'LiveSolutions User'
+    AND r.type = 'GlobalRole'
+    AND rp.permission IN ('add_project','view_all_principals','view_user_email');
+" 2>/dev/null | tr -d '[:space:]' || echo -1)"
+
+if [ "$role_perm_count" = "3" ]; then
+  log "OK: 'LiveSolutions User' global role carries all 3 permissions"
+else
+  fail "'LiveSolutions User' global role missing or incomplete (count=${role_perm_count}); run ./scripts/provision-ls-global-role.sh"
+fi
+
+# ---------------------------------------------------------------------------
+# 7f. Staff accounts hold the global role
+# ---------------------------------------------------------------------------
+log "Checking staff accounts hold the global role..."
+missing_count="$(docker compose exec -T db psql -U postgres -d openproject -At -c "
+  SELECT COUNT(*) FROM users u
+  WHERE lower(u.mail) LIKE '%@livesolutionsnow.com'
+    AND u.admin IS FALSE
+    AND u.status <> 3
+    AND NOT EXISTS (
+      SELECT 1 FROM members m
+      JOIN member_roles mr ON mr.member_id = m.id
+      WHERE m.user_id = u.id
+        AND m.project_id IS NULL
+        AND mr.role_id = (SELECT id FROM roles WHERE name = 'LiveSolutions User')
+    );
+" 2>/dev/null | tr -d '[:space:]' || echo -1)"
+
+if [ "$missing_count" = "0" ]; then
+  log "OK: every staff account holds the 'LiveSolutions User' global role"
+else
+  fail "${missing_count} staff account(s) missing the global role; run ./scripts/provision-ls-global-role.sh"
+fi
+
+# ---------------------------------------------------------------------------
 # 8. Asset directory writable and not empty (after real use)
 # ---------------------------------------------------------------------------
 log "Checking asset directory..."

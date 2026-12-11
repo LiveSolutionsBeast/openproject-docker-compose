@@ -1,0 +1,299 @@
+{
+  "session_id": "20260821-openproject-dashboard-revamp",
+  "created_at": "2026-08-21T00:00:00-07:00",
+  "objective": "Land the OpenProject dashboard revamp codebase into /home/anthonyturgman/openproject. Create configs, scripts, and state scaffolding, translate all hardcoded paths from ~/home/ls-shared-dev/openproject-revamp to the existing repo root, validate JSON/shell/path correctness, and leave a clear handoff for a later risk-evaluated OpenProject API deployment phase. Do not deploy to the live OpenProject API in this session.",
+  "tasks": [
+    {
+      "id": "1",
+      "description": "Orient: read WSL-INFRASTRUCTURE.md, latest ai-stack-logs, and PROGRESS files; verify live container/systemd health per AOM Section 3.",
+      "verification": "docker ps --format 'table {{.Names}}\\t{{.Status}}' and systemctl is-active docker ssh tailscaled cron both report expected healthy state; latest log files are read.",
+      "risk_level": "low",
+      "backup_required": false,
+      "rollback_steps": [
+        "No state change; abort session if any health check fails."
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "2",
+      "description": "Create repository subdirectories configs/, scripts/, and state/ under /home/anthonyturgman/openproject if they do not already exist.",
+      "verification": "ls -d /home/anthonyturgman/openproject/configs /home/anthonyturgman/openproject/scripts /home/anthonyturgman/openproject/state all return directories.",
+      "risk_level": "low",
+      "backup_required": false,
+      "rollback_steps": [
+        "Remove created empty directories with rmdir only if they are empty; do not remove files."
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "3",
+      "description": "Record deployment context and constraints in docs/deployment-context.md: OpenProject 17.6.0 Community Edition, custom Dockerfile, Caddy proxy behind Cloudflare Access SSO, internal API endpoint required, community_unlock.rb enables :portfolio_management.",
+      "verification": "docs/deployment-context.md exists, references /home/anthonyturgman/openproject/Dockerfile and /home/anthonyturgman/openproject/openproject-config/initializers/community_unlock.rb, and states that public https://projects.livesolutionsnow.com is not usable for API scripts.",
+      "risk_level": "low",
+      "backup_required": false,
+      "rollback_steps": [
+        "Delete /home/anthonyturgman/openproject/docs/deployment-context.md"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "4",
+      "description": "Create configs/standard-project-homepage.json from note 5121b2bf-2967-4d5d-9eb2-db18ca07dd61, translating any path references to /home/anthonyturgman/openproject.",
+      "verification": "python3 -m json.tool /home/anthonyturgman/openproject/configs/standard-project-homepage.json succeeds and no ls-shared-dev path appears.",
+      "risk_level": "low",
+      "backup_required": false,
+      "rollback_steps": [
+        "Delete /home/anthonyturgman/openproject/configs/standard-project-homepage.json"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "5",
+      "description": "Create configs/internal-project-dashboard.json from note 095a4575-a66b-48c4-b0d4-52bd27e5927c, translating any path references to /home/anthonyturgman/openproject.",
+      "verification": "python3 -m json.tool /home/anthonyturgman/openproject/configs/internal-project-dashboard.json succeeds and no ls-shared-dev path appears.",
+      "risk_level": "low",
+      "backup_required": false,
+      "rollback_steps": [
+        "Delete /home/anthonyturgman/openproject/configs/internal-project-dashboard.json"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "6",
+      "description": "Create configs/client-facing-dashboard.json from note 2f39bd81-0acb-4cac-89ea-609109deb3ba, translating any path references to /home/anthonyturgman/openproject.",
+      "verification": "python3 -m json.tool /home/anthonyturgman/openproject/configs/client-facing-dashboard.json succeeds and no ls-shared-dev path appears.",
+      "risk_level": "low",
+      "backup_required": false,
+      "rollback_steps": [
+        "Delete /home/anthonyturgman/openproject/configs/client-facing-dashboard.json"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "7",
+      "description": "Create configs/saved-query-library.json from note b6dd898a-d1e4-4f8e-bce2-8aab1729415f, translating any path references to /home/anthonyturgman/openproject.",
+      "verification": "python3 -m json.tool /home/anthonyturgman/openproject/configs/saved-query-library.json succeeds and no ls-shared-dev path appears.",
+      "risk_level": "low",
+      "backup_required": false,
+      "rollback_steps": [
+        "Delete /home/anthonyturgman/openproject/configs/saved-query-library.json"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "8",
+      "description": "Create scripts/env.sh from note 620efff9-cd4a-4d6e-9ef6-e6a268d440cb, translating paths to /home/anthonyturgman/openproject and defaulting OP_BASE_URL to the internal WSL endpoint (http://localhost:8080) with a comment that public https://projects.livesolutionsnow.com must not be used because Cloudflare Access SSO blocks unauthenticated API calls. Load OP_TOKEN only from environment or an external secrets path; do not embed a live token.",
+      "verification": "bash -n /home/anthonyturgman/openproject/scripts/env.sh succeeds; grep shows no hardcoded OP_TOKEN value, no ls-shared-dev path, and a comment warning against the public Cloudflare URL.",
+      "risk_level": "medium",
+      "backup_required": false,
+      "rollback_steps": [
+        "Delete /home/anthonyturgman/openproject/scripts/env.sh"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "9",
+      "description": "Create scripts/baseline-snapshot.sh from note e6a91b6b-64bf-4b36-a631-f6017c4f7615, translating all paths to /home/anthonyturgman/openproject and sourcing env.sh for internal endpoint + token. Mark as dry-run-only in this session (no actual curl execution).",
+      "verification": "bash -n /home/anthonyturgman/openproject/scripts/baseline-snapshot.sh succeeds and grep shows no ls-shared-dev path.",
+      "risk_level": "medium",
+      "backup_required": false,
+      "rollback_steps": [
+        "Delete /home/anthonyturgman/openproject/scripts/baseline-snapshot.sh"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "10",
+      "description": "Create scripts/deploy-saved-queries.sh from note a3a052c4-d133-4d90-9b35-ff9683b87273, translating all paths to /home/anthonyturgman/openproject and sourcing env.sh. Add a dry-run / syntax-only guard; do not execute against the live API in this session.",
+      "verification": "bash -n /home/anthonyturgman/openproject/scripts/deploy-saved-queries.sh succeeds and grep shows no ls-shared-dev path.",
+      "risk_level": "medium",
+      "backup_required": false,
+      "rollback_steps": [
+        "Delete /home/anthonyturgman/openproject/scripts/deploy-saved-queries.sh"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "11",
+      "description": "Create scripts/deploy-project-widgets.sh from note 9329abba-6a37-4ffa-bfb0-0a2d4a3a622b, translating all paths to /home/anthonyturgman/openproject and sourcing env.sh. Add a dry-run / syntax-only guard; do not execute against the live API in this session.",
+      "verification": "bash -n /home/anthonyturgman/openproject/scripts/deploy-project-widgets.sh succeeds and grep shows no ls-shared-dev path.",
+      "risk_level": "medium",
+      "backup_required": false,
+      "rollback_steps": [
+        "Delete /home/anthonyturgman/openproject/scripts/deploy-project-widgets.sh"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "12",
+      "description": "Create scripts/configure-portfolios.sh from note 90e2558d-f5fd-4e27-b586-f75b0c6e8243, translating all paths to /home/anthonyturgman/openproject and sourcing env.sh. Add a dry-run / syntax-only guard and a comment that projects must be marked as portfolio projects (state/portfolio-projects.jsonl) before invoking /api/v3/portfolios; do not execute against the live API in this session.",
+      "verification": "bash -n /home/anthonyturgman/openproject/scripts/configure-portfolios.sh succeeds; grep shows no ls-shared-dev path and a reference to state/portfolio-projects.jsonl.",
+      "risk_level": "medium",
+      "backup_required": false,
+      "rollback_steps": [
+        "Delete /home/anthonyturgman/openproject/scripts/configure-portfolios.sh"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "13",
+      "description": "Create scripts/configure-personal-dashboards.sh from note e04256e3-3210-4db0-a344-dff81d7a3f05, translating all paths to /home/anthonyturgman/openproject and sourcing env.sh. Add a dry-run / syntax-only guard; do not execute against the live API in this session.",
+      "verification": "bash -n /home/anthonyturgman/openproject/scripts/configure-personal-dashboards.sh succeeds and grep shows no ls-shared-dev path.",
+      "risk_level": "medium",
+      "backup_required": false,
+      "rollback_steps": [
+        "Delete /home/anthonyturgman/openproject/scripts/configure-personal-dashboards.sh"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "14",
+      "description": "Create scripts/create-project-template.sh from note e4ebf929-fe17-4623-969e-afe731ede23c, translating all paths to /home/anthonyturgman/openproject and sourcing env.sh. Add a dry-run / syntax-only guard; do not execute against the live API in this session.",
+      "verification": "bash -n /home/anthonyturgman/openproject/scripts/create-project-template.sh succeeds and grep shows no ls-shared-dev path.",
+      "risk_level": "medium",
+      "backup_required": false,
+      "rollback_steps": [
+        "Delete /home/anthonyturgman/openproject/scripts/create-project-template.sh"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "15",
+      "description": "Create scripts/validate-deployment.sh from note 849fa511-6e24-4d60-9c6c-414e7a9cda10, translating all paths to /home/anthonyturgman/openproject and sourcing env.sh. Add a dry-run / syntax-only guard; do not execute against the live API in this session.",
+      "verification": "bash -n /home/anthonyturgman/openproject/scripts/validate-deployment.sh succeeds and grep shows no ls-shared-dev path.",
+      "risk_level": "medium",
+      "backup_required": false,
+      "rollback_steps": [
+        "Delete /home/anthonyturgman/openproject/scripts/validate-deployment.sh"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "16",
+      "description": "Create scripts/revamp-all-projects.sh from note 2619e21e-3046-4ff3-b972-3714f3d9b417, translating all paths to /home/anthonyturgman/openproject and sourcing env.sh. Add a dry-run / syntax-only guard; do not execute against the live API in this session.",
+      "verification": "bash -n /home/anthonyturgman/openproject/scripts/revamp-all-projects.sh succeeds and grep shows no ls-shared-dev path.",
+      "risk_level": "medium",
+      "backup_required": false,
+      "rollback_steps": [
+        "Delete /home/anthonyturgman/openproject/scripts/revamp-all-projects.sh"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "17",
+      "description": "Create scripts/rollback.sh from note 9a38d105-1e26-4767-8448-ef81473e9488, translating all paths to /home/anthonyturgman/openproject and sourcing env.sh. Add a dry-run / syntax-only guard; do not execute against the live API in this session.",
+      "verification": "bash -n /home/anthonyturgman/openproject/scripts/rollback.sh succeeds and grep shows no ls-shared-dev path.",
+      "risk_level": "medium",
+      "backup_required": false,
+      "rollback_steps": [
+        "Delete /home/anthonyturgman/openproject/scripts/rollback.sh"
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "18",
+      "description": "Create state/ runtime file placeholders (baseline-snapshot.json, query-mapping.jsonl, validation-report.json, portfolio-projects.jsonl) as empty starter files, to be populated only by later API-touching scripts. Do not populate with live data now.",
+      "verification": "ls /home/anthonyturgman/openproject/state/baseline-snapshot.json /home/anthonyturgman/openproject/state/query-mapping.jsonl /home/anthonyturgman/openproject/state/validation-report.json /home/anthonyturgman/openproject/state/portfolio-projects.jsonl all succeed; each file is empty or contains minimal valid placeholder content.",
+      "risk_level": "low",
+      "backup_required": false,
+      "rollback_steps": [
+        "Delete the four state placeholder files."
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "19",
+      "description": "Validate premium-feature unlock: confirm /home/anthonyturgman/openproject/openproject-config/initializers/community_unlock.rb still unlocks :portfolio_management, and verify from the internal WSL endpoint that /api/v3/portfolios is reachable with a valid OP_TOKEN. Do not modify the initializer; read-only verification only.",
+      "verification": "grep ':portfolio_management' /home/anthonyturgman/openproject/openproject-config/initializers/community_unlock.rb returns a match, and a curl from the WSL host to the internal OpenProject endpoint returns HTTP 200 for /api/v3/portfolios (token redacted in logs).",
+      "risk_level": "low",
+      "backup_required": false,
+      "rollback_steps": [
+        "No state change; report failure to user and abort API-touching phase if either check fails."
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "20",
+      "description": "Pre-deployment backup gate: before any script executes live API calls, invoke /home/anthonyturgman/openproject/scripts/backup-logical.sh and confirm a PostgreSQL logical backup artifact is written. Abort the deployment phase if the backup fails or is missing.",
+      "verification": "The backup script exits 0 and produces a timestamped .sql or .dump file in the configured backup directory; ls shows the artifact and its size is non-zero.",
+      "risk_level": "high",
+      "backup_required": true,
+      "rollback_steps": [
+        "Restore from the logical backup produced by scripts/backup-logical.sh; exact restore command is documented in the backup script or README."
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "21",
+      "description": "Identify and record portfolio-project membership: query /api/v3/projects from the internal endpoint and decide which active projects must be marked as portfolio projects, writing the list to state/portfolio-projects.jsonl. User approval required before applying.",
+      "verification": "state/portfolio-projects.jsonl exists and contains one project_id per line for projects the user wants in the executive portfolio; the list is non-empty.",
+      "risk_level": "medium",
+      "backup_required": false,
+      "rollback_steps": [
+        "Delete or edit state/portfolio-projects.jsonl to remove incorrectly marked projects."
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "22",
+      "description": "Global path-translation verification: ensure zero occurrences of ~/home/ls-shared-dev or /home/ls-shared-dev/openproject-revamp remain anywhere under /home/anthonyturgman/openproject/configs, scripts, state.",
+      "verification": "grep -R 'ls-shared-dev' /home/anthonyturgman/openproject/configs /home/anthonyturgman/openproject/scripts /home/anthonyturgman/openproject/state returns no matches; grep -R 'openproject-revamp' in the same directories returns no matches except intentionally documented notes.",
+      "risk_level": "low",
+      "backup_required": false,
+      "rollback_steps": [
+        "Re-run the creating/editing task that introduced the stale path and replace it with /home/anthonyturgman/openproject."
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "23",
+      "description": "Confirm no files were written under /home/ls-shared-dev during this session and no existing OpenProject service files (docker-compose files, .env, proxy, custom plugin) were modified.",
+      "verification": "git status from /home/anthonyturgman/openproject shows only new files under configs/, scripts/, state/, docs/; no pre-existing tracked files are modified; no new files appear under /home/ls-shared-dev.",
+      "risk_level": "low",
+      "backup_required": false,
+      "rollback_steps": [
+        "If any pre-existing file was modified, restore from git or from the backup taken per AOM Section 6; if any file was created under /home/ls-shared-dev, move or delete it as appropriate."
+      ],
+      "status": "complete"
+    },
+    {
+      "id": "24",
+      "description": "Write PLAN-20260821-openproject-dashboard-revamp.json and PROGRESS-20260821-openproject-dashboard-revamp.md in the repo and append change-log-20260821-openproject-dashboard-revamp.json plus a REVISION-20260821-openproject-dashboard-revamp.md log to ~/ai-stack-logs/ if changes were made.",
+      "verification": "All plan/progress/log files exist and are syntactically valid; no secrets are present; git status shows only the expected untracked files.",
+      "risk_level": "low",
+      "backup_required": false,
+      "rollback_steps": [
+        "Remove incorrectly written plan/progress/log files and rewrite them correctly."
+      ],
+      "status": "complete"
+    }
+  ],
+  "files_to_modify": [
+    "/home/anthonyturgman/openproject/PLAN-20260821-openproject-dashboard-revamp.json",
+    "/home/anthonyturgman/openproject/PROGRESS-20260821-openproject-dashboard-revamp.md"
+  ],
+  "files_to_create": [
+    "/home/anthonyturgman/openproject/docs/deployment-context.md",
+    "/home/anthonyturgman/openproject/configs/standard-project-homepage.json",
+    "/home/anthonyturgman/openproject/configs/internal-project-dashboard.json",
+    "/home/anthonyturgman/openproject/configs/client-facing-dashboard.json",
+    "/home/anthonyturgman/openproject/configs/saved-query-library.json",
+    "/home/anthonyturgman/openproject/scripts/env.sh",
+    "/home/anthonyturgman/openproject/scripts/baseline-snapshot.sh",
+    "/home/anthonyturgman/openproject/scripts/deploy-saved-queries.sh",
+    "/home/anthonyturgman/openproject/scripts/deploy-project-widgets.sh",
+    "/home/anthonyturgman/openproject/scripts/configure-portfolios.sh",
+    "/home/anthonyturgman/openproject/scripts/configure-personal-dashboards.sh",
+    "/home/anthonyturgman/openproject/scripts/create-project-template.sh",
+    "/home/anthonyturgman/openproject/scripts/validate-deployment.sh",
+    "/home/anthonyturgman/openproject/scripts/revamp-all-projects.sh",
+    "/home/anthonyturgman/openproject/scripts/rollback.sh",
+    "/home/anthonyturgman/openproject/state/baseline-snapshot.json",
+    "/home/anthonyturgman/openproject/state/query-mapping.jsonl",
+    "/home/anthonyturgman/openproject/state/validation-report.json",
+    "/home/anthonyturgman/openproject/state/portfolio-projects.jsonl"
+  ],
+  "files_to_remove": [],
+  "secrets_involved": true,
+  "completed_at": "2026-08-21T12:50:00-07:00"
+}
